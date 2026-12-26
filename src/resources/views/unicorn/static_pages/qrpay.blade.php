@@ -38,12 +38,11 @@
             dataType:'json',
             success:function(res) {
                 if (res.code == 400001) {
-                    window.clearTimeout(timer);
-                    alert("{{ __('dujiaoka.prompt.order_is_expired') }}")
-                    setTimeout("window.location.href ='/'",3000);
+                    window.clearInterval(timer);
+                    alert("{{ __('dujiaoka.prompt.order_is_expired') }}");
                 }
                 if (res.code == 200) {
-                    window.clearTimeout(timer);
+                    window.clearInterval(timer);
                     alert("{{ __('dujiaoka.prompt.payment_successful') }}")
                     setTimeout("window.location.href ='{{ url('detail-order-sn', ['orderSN' => $orderid]) }}'",3000);
                 }

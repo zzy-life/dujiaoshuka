@@ -77,16 +77,16 @@ class OrderService
         if ($validator->fails()) {
             throw new RuleValidationException($validator->errors()->first());
         }
-        // 极验验证
-        if (
-            dujiaoka_config_get('is_open_geetest') == BaseModel::STATUS_OPEN
-            &&
-            !Validator::make($request->all(),
-                ['geetest_challenge' => 'geetest',],
-                [ 'geetest' => __('dujiaoka.prompt.geetest_validate_fail')])
-
-        ) {
-            throw new RuleValidationException(__('dujiaoka.prompt.geetest_validate_fail'));
+        // 极验验证（原有代码漏写 fails()，导致后端校验失效）
+        if (dujiaoka_config_get('is_open_geetest') == BaseModel::STATUS_OPEN) {
+            $geetestValidator = Validator::make(
+                $request->all(),
+                ['geetest_challenge' => 'geetest'],
+                ['geetest' => __('dujiaoka.prompt.geetest_validate_fail')]
+            );
+            if ($geetestValidator->fails()) {
+                throw new RuleValidationException(__('dujiaoka.prompt.geetest_validate_fail'));
+            }
         }
     }
 
@@ -216,6 +216,21 @@ class OrderService
     }
 
     /**
+     * 通过订单号查询订单并加行锁（仅在数据库事务内调用，防止并发回调重复发货/重复通知）
+     *
+     * @param string $orderSN
+     * @return Order|null
+     */
+    public function detailOrderSNForUpdate(string $orderSN): ?Order
+    {
+        return Order::query()
+            ->with(['coupon', 'pay', 'goods'])
+            ->where('order_sn', $orderSN)
+            ->lockForUpdate()
+            ->first();
+    }
+
+    /**
      * 根据订单号过期订单.
      *
      * @param string $orderSN
@@ -259,6 +274,7 @@ class OrderService
     public function withEmailAndPassword(string $email, string $searchPwd = '')
     {
         return Order::query()
+            ->where('type', '!=', Order::CASHIER_MODE)
             ->where('email', $email)
             ->when(!empty($searchPwd), function ($query) use ($searchPwd) {
                 $query->where('search_pwd', $searchPwd);
@@ -281,6 +297,7 @@ class OrderService
     public function byOrderSNS(array $orderSNS)
     {
         return Order::query()
+            ->where('type', '!=', Order::CASHIER_MODE)
             ->whereIn('order_sn', $orderSNS)
             ->orderBy('created_at', 'DESC')
             ->take(5)

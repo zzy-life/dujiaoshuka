@@ -30,8 +30,16 @@ class SystemSetting extends Form
     {
         $this->tab(admin_trans('system-setting.labels.base_setting'), function () {
             $this->text('title', admin_trans('system-setting.fields.title'))->required();
-            $this->image('img_logo', admin_trans('system-setting.fields.img_logo'));
+            $this->image('img_logo', admin_trans('system-setting.fields.img_logo'))->autoUpload()->uniqueName();
             $this->text('text_logo', admin_trans('system-setting.fields.text_logo'));
+            $this->image('site_favicon', admin_trans('system-setting.fields.site_favicon'))->autoUpload()->uniqueName();
+            $this->text('home_notice', admin_trans('system-setting.fields.home_notice'))
+                ->default('网站建设中')
+                ->help('访问根路径 / 时展示的提示文案');
+            $this->text('icp_number', admin_trans('system-setting.fields.icp_number'))
+                ->help('留空则不展示备案信息');
+            $this->text('icp_link', admin_trans('system-setting.fields.icp_link'))
+                ->default('https://beian.miit.gov.cn/');
             $this->text('keywords', admin_trans('system-setting.fields.keywords'));
             $this->textarea('description', admin_trans('system-setting.fields.description'));
             $this->select('template', admin_trans('system-setting.fields.template'))

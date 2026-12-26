@@ -4,19 +4,13 @@
     <meta charset="utf-8">
     <meta http-equiv="X-UA-Compatible" content="IE=edge">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="applicable-device" content="pc,mobile">
+    <meta name="robots" content="noindex, nofollow, noarchive, nosnippet">
+    <meta name="referrer" content="no-referrer">
     <title>{{ isset($page_title) ? $page_title : '' }} | {{ dujiaoka_config_get('title') }}</title>
-    <meta name="keywords" content="{{ $gd_keywords }}">
-    <meta name="description" content="{{ $gd_description }}">
-    <meta property="og:type" content="article">
-    <meta property="og:image" content="{{ $picture }}">
-    <meta property="og:title" content="{{ isset($page_title) ? $page_title : '' }}">
-    <meta property="og:description" content="{{ $gd_description }}">    
-    <meta property="og:release_date" content="{{ $updated_at }}">
     @if(\request()->getScheme() == "https")
     <meta http-equiv="Content-Security-Policy" content="upgrade-insecure-requests">
     @endif
-    <link rel="shortcut icon" href="/favicon.ico">
+    <link rel="shortcut icon" href="{{ dujiaoka_config_get('site_favicon') ? picture_ulr(dujiaoka_config_get('site_favicon')) : '/favicon.ico' }}">
     <link href="/assets/hyper/css/vendor/jquery-jvectormap-1.2.2.css" rel="stylesheet" type="text/css">
     <link href="/assets/hyper/css/icons.min.css" rel="stylesheet" type="text/css">
     <link href="/assets/hyper/css/app-creative.min.css" rel="stylesheet" type="text/css" id="light-style">

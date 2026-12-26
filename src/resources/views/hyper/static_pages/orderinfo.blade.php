@@ -77,7 +77,7 @@
                                 {{-- 已失败 --}}
                                 {{ __('hyper.orderinfo_status_failed') }}
                             @break
-                            @case(\App\Models\Order::STATUS_FAILURE)
+                            @case(\App\Models\Order::STATUS_ABNORMAL)
                                 {{-- 状态异常 --}}
                                 {{ __('hyper.orderinfo_status_abnormal') }}
                             @break

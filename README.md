@@ -112,3 +112,154 @@ docker compose logs --tail=80 web
 4. 验证首页、后台、历史订单和测试支付回调。若异常，将 `image` 改回旧镜像或上一完整 SHA，重新创建 `web`。启动脚本会尝试执行数据库迁移；若结构不兼容，单独回退镜像不够，需按备份恢复并核对新增订单。
 
 当前 Dockerfile 使用 `stilleshan/dujiaoka:latest` 提供 PHP、启动脚本和 `vendor`。修改 Composer 依赖或前端构建源文件时，需另行安装依赖或编译资源，当前工作流不会自动执行这些步骤。基础镜像使用旧版 PHP，上线前应评估安全更新并在测试环境验证。
+
+## 4. 独立收银台对接文档
+
+### 4.1 后台配置接入应用
+
+每个外部业务应用对应后台一个类型为**独立收银台**的商品，各应用独立的回调地址与密钥互不干扰，且该商品无法从发卡前台 `/buy/{id}` 访问。
+
+1. 登录后台，进入 `商品管理 -> 新增`。
+2. `商品类型` 选择 **独立收银台**，确认 `是否上架` 为开启状态。
+3. 填写 `回调地址(Api Hook)`（仅支持 `http://` 或 `https://`，用于接收支付成功异步通知）。
+4. `收银台应用密钥` 留空保存会自动生成 64 位随机密钥（`api_secret`），也可自行填写。
+5. 保存后在商品列表或详情页获取：
+   - **商品 ID**：对接时的 `X-App-Id`
+   - **收银台应用密钥**：对接时的 `api_secret`
+
+> 老库升级后请确保已执行数据库迁移（容器启动脚本会自动尝试运行；若未自动执行，可在容器内运行 `php artisan migrate --force`）。
+
+### 4.2 签名规范（HMAC-SHA256）
+
+所有服务端 API 请求与本系统发出的异步回调，均使用相同的请求头和签名算法：
+
+| 请求头 | 说明 |
+| --- | --- |
+| `X-App-Id` | 后台收银台商品 ID |
+| `X-Timestamp` | Unix 秒级时间戳（允许 ±300 秒偏差） |
+| `X-Nonce` | 随机字符串，长度不少于 8 位 |
+| `X-Signature` | 小写十六进制 `HMAC-SHA256` 签名 |
+
+签名原文（三段用换行符 `\n` 拼接，`GET` 请求的 `raw_body` 为空字符串）：
+
+```text
+{X-Timestamp}\n{X-Nonce}\n{raw_body}
+```
+
+计算方式：
+
+```text
+X-Signature = hex_lowercase(hmac_sha256("{X-Timestamp}\n{X-Nonce}\n{raw_body}", api_secret))
+```
+
+### 4.3 创建收银单
+
+- **接口**：`POST /api/cashier/orders`
+- **Content-Type**：`application/json`
+- **幂等规则**：同一应用下重复提交相同的 `out_trade_no`，若金额一致则直接返回原订单与收银台链接；若金额不一致返回 `409`。
+- **订单超时**：统一使用后台 `系统设置 -> 订单过期时间(分钟)` 配置。
+
+请求参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `out_trade_no` | string | 是 | 上游业务系统唯一订单号（最长 128） |
+| `title` | string | 是 | 收银台展示的订单标题（最长 200） |
+| `amount` | string/number | 是 | 订单金额（元，大于 0，最多 2 位小数） |
+| `return_url` | string | 否 | 支付完成后浏览器同步回跳地址（仅 `http/https`，最长 500） |
+| `attach` | string | 否 | 透传扩展参数，异步回调原样返回（最长 2000） |
+| `pay_check` | string | 否 | 预选支付通道标识（如 `zfbf2f`），不传则由用户在收银台自选 |
+
+响应示例：
+
+```json
+{
+  "code": 0,
+  "msg": "ok",
+  "data": {
+    "app_id": 12,
+    "order_sn": "A1B2C3D4E5F6G7H8",
+    "out_trade_no": "BIZ202612260001",
+    "trade_no": "",
+    "title": "会员续费1个月",
+    "amount": "29.90",
+    "status": 1,
+    "is_paid": false,
+    "notify_status": 0,
+    "attach": "{\"uid\":10086}",
+    "cashier_url": "https://pay.example.com/cashier/A1B2C3D4E5F6G7H8",
+    "created_at": "2026-12-26 21:15:00",
+    "expired_at": "2026-12-26 21:20:00"
+  }
+}
+```
+
+拿到 `data.cashier_url` 后，将用户浏览器重定向或新开页面访问该地址即可完成支付。若下单时传入了 `return_url`，用户支付成功后会自动回跳至 `return_url` 并附带查询参数 `order_sn`、`out_trade_no`、`status=paid`。
+
+`curl` 示例：
+
+```bash
+BASE_URL="https://pay.example.com"
+APP_ID="12"
+APP_SECRET="你的64位api_secret"
+TS=$(date +%s)
+NONCE="nonce12345678"
+BODY='{"out_trade_no":"BIZ202612260001","title":"会员续费1个月","amount":"29.90","return_url":"https://app.example.com/pay/result","attach":"{\"uid\":10086}"}'
+SIGN=$(printf "%s\n%s\n%s" "$TS" "$NONCE" "$BODY" | openssl dgst -sha256 -hmac "$APP_SECRET" | awk '{print $2}')
+
+curl -X POST "${BASE_URL}/api/cashier/orders" \
+  -H "Content-Type: application/json" \
+  -H "X-App-Id: ${APP_ID}" \
+  -H "X-Timestamp: ${TS}" \
+  -H "X-Nonce: ${NONCE}" \
+  -H "X-Signature: ${SIGN}" \
+  -d "${BODY}"
+```
+
+### 4.4 查询收银单状态
+
+- **接口**：`GET /api/cashier/orders/{out_trade_no}`
+- 仅允许查询当前 `X-App-Id` 创建的收银单（跨应用隔离），返回结构与建单响应一致。
+- `status` 状态值：`1` 待支付、`4` 已完成、`-1` 已过期；`notify_status`：`0` 未通知、`1` 通知成功、`2` 通知失败。
+
+`curl` 示例：
+
+```bash
+OUT_TRADE_NO="BIZ202612260001"
+TS=$(date +%s)
+NONCE="nonce87654321"
+SIGN=$(printf "%s\n%s\n" "$TS" "$NONCE" | openssl dgst -sha256 -hmac "$APP_SECRET" | awk '{print $2}')
+
+curl -X GET "${BASE_URL}/api/cashier/orders/${OUT_TRADE_NO}" \
+  -H "X-App-Id: ${APP_ID}" \
+  -H "X-Timestamp: ${TS}" \
+  -H "X-Nonce: ${NONCE}" \
+  -H "X-Signature: ${SIGN}"
+```
+
+### 4.5 支付成功异步回调
+
+订单支付成功后，队列会向对应商品配置的 `api_hook` 发起 `POST`（`Content-Type: application/json; charset=utf-8`），并携带 `X-App-Id`、`X-Timestamp`、`X-Nonce`、`X-Signature` 请求头。
+
+回调请求体示例：
+
+```json
+{
+  "event": "order.paid",
+  "app_id": 12,
+  "order_sn": "A1B2C3D4E5F6G7H8",
+  "out_trade_no": "BIZ202612260001",
+  "trade_no": "20261226220014xxxx",
+  "title": "会员续费1个月",
+  "amount": "29.90",
+  "status": "paid",
+  "attach": "{\"uid\":10086}",
+  "paid_at": "2026-12-26 21:16:30"
+}
+```
+
+上游业务系统处理要求：
+1. 按 4.2 节规范校验时间戳与 `X-Signature` 签名，并核对 `app_id`、`out_trade_no` 与订单金额。
+2. 保证发货/入账逻辑幂等（同一笔订单可能因重试收到多次回调）。
+3. 处理成功后返回 **HTTP `2xx`**，且响应体为纯文本 `success`（不区分大小写）或 JSON `{"code":0}`。
+4. 若未按约定响应或请求超时（10 秒），系统将按 `10s / 30s / 120s / 600s` 最多自动重试 4 次；也可在后台 `订单管理` 中点击 **重发回调** 手动补发。

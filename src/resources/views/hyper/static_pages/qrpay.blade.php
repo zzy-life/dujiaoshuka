@@ -33,12 +33,12 @@
             dataType:'json',
             success:function(res) {
                 if (res.code == 400001) {
-                    window.clearTimeout(timer);
+                    window.clearInterval(timer);
                     $.NotificationApp.send("{{ __('hyper.qrpay_notice') }}","{{ __('hyper.order_pay_timeout') }}","top-center","rgba(0,0,0,0.2)","warning");
-                    setTimeout("window.location.href ='/'",3000);
+                    $('.card-title').text("{{ __('hyper.order_pay_timeout') }}").removeClass('text-primary').addClass('text-danger');
                 }
                 if (res.code == 200) {
-                    window.clearTimeout(timer);
+                    window.clearInterval(timer);
                     $.NotificationApp.send("{{ __('hyper.qrpay_notice') }}","{{ __('hyper.payment_successful') }}","top-center","rgba(0,0,0,0.2)","success");
                     setTimeout("window.location.href ='{{ url('detail-order-sn', ['orderSN' => $orderid]) }}'",3000);
                 }

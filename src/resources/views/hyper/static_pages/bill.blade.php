@@ -41,10 +41,13 @@
             </div>
             <div class="text-center">
                 {{-- 立即支付 --}}
-                <a href="{{ url('pay-gateway', ['handle' => urlencode($pay['pay_handleroute']),'payway' => $pay['pay_check'], 'orderSN' => $order_sn]) }}"
+                <a id="pay-now-btn" href="{{ url('pay-gateway', ['handle' => urlencode($pay['pay_handleroute']),'payway' => $pay['pay_check'], 'orderSN' => $order_sn]) }}"
                    class="btn btn-danger">
                     {{ __('hyper.bill_pay_immediately') }}
                 </a>
+                <div id="order-expired-tip" class="alert alert-warning mt-3 d-none" role="alert">
+                    {{ __('hyper.order_pay_timeout') }}
+                </div>
             </div>
         </div>
     </div>
@@ -55,8 +58,9 @@
 
 @section('js')
 <script>
-    var hasOrderInfo = {{ !empty($info) ? 'true' : 'false' }};
-    if (hasOrderInfo) {
+    // 仅在已支付且已有发货内容时提示，避免人工代充订单未支付时误弹窗
+    var isPaidWithInfo = {{ ($status > \App\Models\Order::STATUS_WAIT_PAY && !empty($info)) ? 'true' : 'false' }};
+    if (isPaidWithInfo) {
         $.NotificationApp.send("通知标题","支付成功！请复制激活码！","top-center","rgba(0,0,0,0.2)","success");
     }
     var getting = {
@@ -64,12 +68,13 @@
         dataType:'json',
         success:function(res) {
             if (res.code == 400001) {
-                window.clearTimeout(timer);
+                window.clearInterval(timer);
                 $.NotificationApp.send("{{ __('hyper.qrpay_notice') }}","{{ __('hyper.order_pay_timeout') }}","top-center","rgba(0,0,0,0.2)","warning");
-                setTimeout("window.location.href ='/'",3000);
+                $('#pay-now-btn').addClass('disabled').attr('aria-disabled', 'true').attr('href', 'javascript:void(0);');
+                $('#order-expired-tip').removeClass('d-none');
             }
             if (res.code == 200) {
-                window.clearTimeout(timer);
+                window.clearInterval(timer);
                 $.NotificationApp.send("{{ __('hyper.qrpay_notice') }}","{{ __('hyper.payment_successful') }}","top-center","rgba(0,0,0,0.2)","success");
                 setTimeout("window.location.href ='{{ url('detail-order-sn', ['orderSN' => $order_sn]) }}'",3000);
             }

@@ -39,15 +39,18 @@ class GoodsController extends AdminController
                 ->label([
                     GoodsModel::AUTOMATIC_DELIVERY => Admin::color()->success(),
                     GoodsModel::MANUAL_PROCESSING => Admin::color()->info(),
+                    GoodsModel::CASHIER_MODE => Admin::color()->primary(),
                 ]);
             $grid->column('retail_price');
             $grid->column('actual_price')->sortable();
             $grid->column('in_stock')->display(function () {
-                // 如果为自动发货，则加载库存卡密
+                // 自动发货显示未售卡密数；独立收银台无库存概念
                 if ($this->type == GoodsModel::AUTOMATIC_DELIVERY) {
                     return Carmis::query()->where('goods_id', $this->id)
                         ->where('status', Carmis::STATUS_UNSOLD)
                         ->count();
+                } elseif ($this->type == GoodsModel::CASHIER_MODE) {
+                    return '-';
                 } else {
                     return $this->in_stock;
                 }
@@ -101,11 +104,8 @@ class GoodsController extends AdminController
             $show->field('ord');
             $show->field('sales_volume');
             $show->field('type')->as(function ($type) {
-                if ($type == GoodsModel::AUTOMATIC_DELIVERY) {
-                    return admin_trans('goods.fields.automatic_delivery');
-                } else {
-                    return admin_trans('goods.fields.manual_processing');
-                }
+                $map = GoodsModel::getGoodsTypeMap();
+                return $map[$type] ?? '';
             });
             $show->field('is_open')->as(function ($isOpen) {
                 if ($isOpen == GoodsGroupModel::STATUS_OPEN) {
@@ -122,7 +122,8 @@ class GoodsController extends AdminController
             });
             $show->api_hook()->unescape()->as(function ($apiHook) {
                 return  "<textarea class=\"form-control field_wholesale_price_cnf _normal_\"  rows=\"10\" cols=\"30\">" . $apiHook . "</textarea>";
-            });;
+            });
+            $show->field('api_secret');
         });
     }
 
@@ -136,8 +137,8 @@ class GoodsController extends AdminController
         return Form::make(new Goods(), function (Form $form) {
             $form->display('id');
             $form->text('gd_name')->required();
-            $form->text('gd_description')->required();
-            $form->text('gd_keywords')->required();
+            $form->text('gd_description');
+            $form->text('gd_keywords');
             $form->select('group_id')->options(
                 GoodsGroupModel::query()->pluck('gp_name', 'id')
             )->required();
@@ -152,9 +153,35 @@ class GoodsController extends AdminController
             $form->editor('description');
             $form->textarea('other_ipu_cnf')->help(admin_trans('goods.helps.other_ipu_cnf'));
             $form->textarea('wholesale_price_cnf')->help(admin_trans('goods.helps.wholesale_price_cnf'));
-            $form->textarea('api_hook');
+            $form->textarea('api_hook')->help(admin_trans('goods.helps.api_hook'));
+            $form->text('api_secret')->help(admin_trans('goods.helps.api_secret'));
             $form->number('ord')->default(1)->help(admin_trans('dujiaoka.ord'));
             $form->switch('is_open')->default(GoodsModel::STATUS_OPEN);
+
+            // 保存前处理：兜底非必填 SEO 字段，并为独立收银台商品自动生成签名密钥
+            $form->saving(function (Form $form) {
+                if (empty($form->gd_description)) {
+                    $form->gd_description = (string)$form->gd_name;
+                }
+                if (empty($form->gd_keywords)) {
+                    $form->gd_keywords = (string)$form->gd_name;
+                }
+
+                if ((int)$form->type === GoodsModel::CASHIER_MODE) {
+                    $apiHook = trim((string)$form->api_hook);
+                    if (empty($apiHook)) {
+                        return $form->response()->error('独立收银台商品必须配置回调地址(Api Hook)');
+                    }
+                    $form->api_hook = $apiHook;
+
+                    $apiSecret = trim((string)$form->api_secret);
+                    if (empty($apiSecret)) {
+                        $form->api_secret = bin2hex(random_bytes(32));
+                    } else {
+                        $form->api_secret = $apiSecret;
+                    }
+                }
+            });
         });
     }
 }

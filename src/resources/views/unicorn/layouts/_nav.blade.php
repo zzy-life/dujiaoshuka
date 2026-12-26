@@ -5,9 +5,7 @@
             <div class="col-md-3">
                 <div class="header-left clearfix">
                     <div class="logo text-center  d-none d-md-block">
-                        <a href="/">
-                            <img src="{{ picture_ulr(dujiaoka_config_get('img_logo')) }}" alt="Logo">
-                        </a>
+                        <img src="{{ picture_ulr(dujiaoka_config_get('img_logo')) }}" alt="Logo">
                     </div>
                 </div>
             </div>
@@ -15,7 +13,7 @@
                 <div class="header-right clearfix">
                     <nav class="navbar navbar-expand-lg navbar-light">
                         <div class="container-fluid">
-                            <a class="navbar-brand" href="/">{{ dujiaoka_config_get('text_logo') }}</a>
+                            <span class="navbar-brand">{{ dujiaoka_config_get('text_logo') }}</span>
                             <button class="navbar-toggler" type="button" data-bs-toggle="collapse"
                                     data-bs-target="#navbarColor" aria-controls="navbarColor" aria-expanded="false"
                                     aria-label="Toggle navigation">
@@ -24,10 +22,6 @@
 
                             <div class="collapse navbar-collapse" id="navbarColor">
                                 <ul class="navbar-nav me-auto">
-                                    <li class="nav-item">
-                                        <a class="nav-link @if(\Illuminate\Support\Facades\Request::path() == '/') active @endif " href="/">{{__('dujiaoka.home_page')}}
-                                        </a>
-                                    </li>
                                     <li class="nav-item">
                                         <a class="nav-link @if(\Illuminate\Support\Facades\Request::url() == url('order-search')) active @endif" href="{{ url('order-search') }}">{{ __('dujiaoka.order_search') }}</a>
                                     </li>

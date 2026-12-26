@@ -3,6 +3,7 @@
 namespace App\Admin\Controllers;
 
 use App\Admin\Actions\Post\BatchRestore;
+use App\Admin\Actions\Post\ResendCashierNotify;
 use App\Admin\Actions\Post\Restore;
 use App\Admin\Repositories\Order;
 use App\Models\Coupon;
@@ -30,11 +31,13 @@ class OrderController extends AdminController
             $grid->model()->orderBy('id', 'DESC');
             $grid->column('id')->sortable();
             $grid->column('order_sn')->copyable();
+            $grid->column('out_trade_no')->copyable();
             $grid->column('title');
             $grid->column('type')->using(OrderModel::getTypeMap())
                 ->label([
                     OrderModel::AUTOMATIC_DELIVERY => Admin::color()->success(),
                     OrderModel::MANUAL_PROCESSING => Admin::color()->info(),
+                    OrderModel::CASHIER_MODE => Admin::color()->primary(),
                 ]);
             $grid->column('email')->copyable();
             $grid->column('goods.gd_name', admin_trans('order.fields.goods_id'));
@@ -51,13 +54,23 @@ class OrderController extends AdminController
             $grid->column('trade_no')->copyable();
             $grid->column('status')
                 ->select(OrderModel::getStatusMap());
+            $grid->column('notify_status')->display(function ($value) {
+                // 仅独立收银台订单展示回调状态，避免发卡订单产生干扰
+                if ((int)$this->type !== OrderModel::CASHIER_MODE) {
+                    return '-';
+                }
+                $map = OrderModel::getNotifyStatusMap();
+                return $map[$value] ?? '-';
+            });
             $grid->column('created_at');
             $grid->column('updated_at')->sortable();
             $grid->disableCreateButton();
             $grid->filter(function (Grid\Filter $filter) {
                 $filter->equal('order_sn');
+                $filter->equal('out_trade_no');
                 $filter->like('title');
                 $filter->equal('status')->select(OrderModel::getStatusMap());
+                $filter->equal('notify_status')->select(OrderModel::getNotifyStatusMap());
                 $filter->equal('email');
                 $filter->equal('trade_no');
                 $filter->equal('type')->select(OrderModel::getTypeMap());
@@ -67,14 +80,57 @@ class OrderController extends AdminController
                 $filter->whereBetween('created_at', function ($q) {
                     $start = $this->input['start'] ?? null;
                     $end = $this->input['end'] ?? null;
-                    $q->where('created_at', '>=', $start)
-                        ->where('created_at', '<=', $end);
-                })->datetime();
+                    if ($start !== null && $start !== '') {
+                        $q->where('created_at', '>=', $start);
+                    }
+                    if ($end !== null && $end !== '') {
+                        $q->where('created_at', '<=', $end);
+                    }
+                })->datetime(['useCurrent' => 'day']);
                 $filter->scope(admin_trans('dujiaoka.trashed'))->onlyTrashed();
             });
+
+            // 订单列表创建时间筛选：首次选择起止日期时默认归零到 00:00:00（不带当前时分秒），后续允许手动微调时间
+            $createdAtScript = <<<'JS'
+(function () {
+    var selector = 'input[name="created_at[start]"], input[name="created_at[end]"]';
+
+    $(document)
+        .off('dp.show.orderCreatedAt dp.change.orderCreatedAt', selector)
+        .on('dp.show.orderCreatedAt', selector, function () {
+            var $input = $(this);
+            var picker = $input.data('DateTimePicker');
+            if (!picker || $input.val() !== '') {
+                return;
+            }
+            var viewDate = picker.viewDate();
+            if (viewDate && viewDate.format('HH:mm:ss') !== '00:00:00') {
+                picker.viewDate(viewDate.clone().startOf('day'));
+            }
+        })
+        .on('dp.change.orderCreatedAt', selector, function (e) {
+            if (!e.date || e.oldDate) {
+                return;
+            }
+            if (e.date.format('HH:mm:ss') === '00:00:00') {
+                return;
+            }
+            var picker = $(this).data('DateTimePicker');
+            if (picker) {
+                picker.date(e.date.clone().startOf('day'));
+            }
+        });
+})();
+JS;
+            Admin::script($createdAtScript);
             $grid->actions(function (Grid\Displayers\Actions $actions) {
                 if (request('_scope_') == admin_trans('dujiaoka.trashed')) {
                     $actions->append(new Restore(OrderModel::class));
+                } elseif (
+                    (int)$actions->row->type === OrderModel::CASHIER_MODE
+                    && (int)$actions->row->status === OrderModel::STATUS_COMPLETED
+                ) {
+                    $actions->append(new ResendCashierNotify());
                 }
             });
             $grid->batchActions(function (Grid\Tools\BatchActions $batch) {
@@ -97,6 +153,7 @@ class OrderController extends AdminController
         return Show::make($id, new Order(['goods', 'coupon', 'pay']), function (Show $show) {
             $show->field('id');
             $show->field('order_sn');
+            $show->field('out_trade_no');
             $show->field('title');
             $show->field('email');
             $show->field('goods.gd_name', admin_trans('order.fields.goods_id'));
@@ -113,6 +170,11 @@ class OrderController extends AdminController
             });
             $show->field('pay.pay_name', admin_trans('order.fields.pay_id'));
             $show->field('status')->using(OrderModel::getStatusMap());
+            $show->field('notify_status')->using(OrderModel::getNotifyStatusMap());
+            $show->field('notified_at');
+            $show->field('notify_url');
+            $show->field('return_url');
+            $show->field('attach');
             $show->field('search_pwd');
             $show->field('trade_no');
             $show->field('type')->using(OrderModel::getTypeMap());

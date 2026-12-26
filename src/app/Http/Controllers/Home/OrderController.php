@@ -124,6 +124,10 @@ class OrderController extends BaseController
         if (empty($order)) {
             return $this->err(__('dujiaoka.prompt.order_does_not_exist'));
         }
+        // 独立收银台订单统一走专属收银台页面
+        if ((int)$order->type === Order::CASHIER_MODE) {
+            return redirect(url('cashier/' . $order->order_sn));
+        }
         if ($order->status == Order::STATUS_EXPIRED) {
             return $this->err(__('dujiaoka.prompt.order_is_expired'));
         }
@@ -175,6 +179,16 @@ class OrderController extends BaseController
         if (!$order) {
             return $this->err(__('dujiaoka.prompt.order_does_not_exist'));
         }
+        // 独立收银台订单兼容所有支付通道同步回跳：已支付且有 return_url 则直接回跳业务方，否则导向收银台页
+        if ((int)$order->type === Order::CASHIER_MODE) {
+            if ((int)$order->status >= Order::STATUS_COMPLETED) {
+                $returnUrl = CashierController::buildSafeReturnUrl($order);
+                if (!empty($returnUrl)) {
+                    return redirect()->away($returnUrl);
+                }
+            }
+            return redirect(url('cashier/' . $order->order_sn));
+        }
         return $this->render('static_pages/orderinfo', ['orders' => [$order]], __('dujiaoka.page-title.order-detail'));
     }
 
@@ -190,7 +204,13 @@ class OrderController extends BaseController
      */
     public function searchOrderBySN(Request $request)
     {
-        return $this->detailOrderSN($request->input('order_sn'));
+        $orderSN = trim((string)$request->input('order_sn', ''));
+        $order = $this->orderService->detailOrderSN($orderSN);
+        // 公开查单页禁止暴露独立收银台订单
+        if (!$order || (int)$order->type === Order::CASHIER_MODE) {
+            return $this->err(__('dujiaoka.prompt.order_does_not_exist'));
+        }
+        return $this->render('static_pages/orderinfo', ['orders' => [$order]], __('dujiaoka.page-title.order-detail'));
     }
 
     /**

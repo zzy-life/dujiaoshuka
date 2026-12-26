@@ -81,16 +81,14 @@
             dataType: 'json',
             success : function (res) {
                 if (res.code === 400001) {
-                    window.clearTimeout(timer);
+                    window.clearInterval(timer);
                     layer.alert("{{ __('dujiaoka.prompt.order_is_expired') }}", {
                         icon: 2
-                    }, function () {
-                        window.location.href = '/'
                     });
 
                 }
                 if (res.code === 200) {
-                    window.clearTimeout(timer);
+                    window.clearInterval(timer);
                     layer.alert("{{ __('dujiaoka.prompt.payment_successful') }}", {
                         icon    : 1,
                         closeBtn: 0

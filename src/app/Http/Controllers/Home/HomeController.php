@@ -36,6 +36,16 @@ class HomeController extends BaseController
     }
 
     /**
+     * 首页占位页（禁止公开展示商品目录，仅展示可配文案与备案号）
+     *
+     * @return \Illuminate\Contracts\Foundation\Application|\Illuminate\Contracts\View\Factory|\Illuminate\View\View
+     */
+    public function placeholder()
+    {
+        return view('common/home_placeholder');
+    }
+
+    /**
      * 首页.
      *
      * @param Request $request

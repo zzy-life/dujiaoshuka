@@ -3,10 +3,10 @@
     <div class="layui-row">
         <div class="layui-col-md8 layui-col-md-offset2 layui-col-sm12">
             <div class="header-box">
-                <a href="/">
+                <div style="display: inline-flex; align-items: center;">
                     <img src="{{ picture_ulr(dujiaoka_config_get('img_logo')) }}" alt="">
                     <div class="info">{{ dujiaoka_config_get('text_logo') }}</div>
-                </a>
+                </div>
                 <div class="query layui-hide-xs">
                     <a href="{{ url('order-search') }}">
                         <svg t="1602923269232" class="icon" viewBox="0 0 1024 1024" version="1.1"

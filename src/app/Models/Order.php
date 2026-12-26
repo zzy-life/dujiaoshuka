@@ -57,6 +57,21 @@ class Order extends BaseModel
      */
     const COUPON_BACK_OK = 1;
 
+    /**
+     * 收银台异步回调状态：未通知
+     */
+    const NOTIFY_STATUS_WAIT = 0;
+
+    /**
+     * 收银台异步回调状态：通知成功
+     */
+    const NOTIFY_STATUS_SUCCESS = 1;
+
+    /**
+     * 收银台异步回调状态：通知失败
+     */
+    const NOTIFY_STATUS_FAIL = 2;
+
     protected $dispatchesEvents = [
         'updated' => OrderUpdated::class
     ];
@@ -97,7 +112,22 @@ class Order extends BaseModel
     {
         return [
             self::AUTOMATIC_DELIVERY => admin_trans('goods.fields.automatic_delivery'),
-            self::MANUAL_PROCESSING => admin_trans('goods.fields.manual_processing')
+            self::MANUAL_PROCESSING => admin_trans('goods.fields.manual_processing'),
+            self::CASHIER_MODE => admin_trans('goods.fields.cashier_mode'),
+        ];
+    }
+
+    /**
+     * 收银台回调状态映射
+     *
+     * @return array
+     */
+    public static function getNotifyStatusMap()
+    {
+        return [
+            self::NOTIFY_STATUS_WAIT => admin_trans('order.fields.notify_status_wait'),
+            self::NOTIFY_STATUS_SUCCESS => admin_trans('order.fields.notify_status_success'),
+            self::NOTIFY_STATUS_FAIL => admin_trans('order.fields.notify_status_fail'),
         ];
     }
 

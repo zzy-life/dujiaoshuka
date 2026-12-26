@@ -3,9 +3,13 @@
     <div class="container">
         <div class="row">
             <div class="col-md-6">
-            	<div class="footer-links">
-                    湘ICP备2024076856号
-                </div>
+                @if(dujiaoka_config_get('icp_number'))
+                    <div class="footer-links">
+                        <a href="{{ dujiaoka_config_get('icp_link') ?: 'https://beian.miit.gov.cn/' }}" target="_blank" rel="noopener noreferrer">
+                            {{ dujiaoka_config_get('icp_number') }}
+                        </a>
+                    </div>
+                @endif
             </div>
             <div class="col-md-6">
                 <div class="text-md-right footer-links d-none d-md-block">

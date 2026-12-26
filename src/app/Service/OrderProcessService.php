@@ -11,6 +11,7 @@ namespace App\Service;
 
 use App\Exceptions\RuleValidationException;
 use App\Jobs\ApiHook;
+use App\Jobs\CashierNotify;
 use App\Jobs\MailSend;
 use App\Jobs\OrderExpired;
 use App\Jobs\ServerJiang;
@@ -23,6 +24,7 @@ use App\Models\Goods;
 use App\Models\Order;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 
 /**
@@ -386,14 +388,22 @@ class OrderProcessService
     {
         DB::beginTransaction();
         try {
-            // 得到订单详情
-            $order = $this->orderService->detailOrderSN($orderSN);
+            // 加行锁读取订单，防止支付渠道并发异步回调导致重复发卡或重复回调
+            $order = $this->orderService->detailOrderSNForUpdate($orderSN);
             if (!$order) {
                 throw new \Exception(__('dujiaoka.prompt.order_does_not_exist'));
             }
-            // 订单已经处理
-            if ($order->status == Order::STATUS_COMPLETED) {
+            // 已进入支付后状态（待处理/处理中/已完成/失败/异常）不再重复履约
+            if ($order->status > Order::STATUS_WAIT_PAY) {
                 throw new \Exception(__('dujiaoka.prompt.order_status_completed'));
+            }
+            // 用户卡点支付时可能出现订单刚被队列置为过期，记录告警日志并允许按实付继续履约，避免资金丢失
+            if ($order->status == Order::STATUS_EXPIRED) {
+                Log::warning('收到已过期订单的支付成功回调，继续完成履约', [
+                    'order_sn' => $orderSN,
+                    'trade_no' => $tradeNo,
+                    'actual_price' => $actualPrice,
+                ]);
             }
             $bccomp = bccomp($order->actual_price, $actualPrice, 2);
             // 金额不一致
@@ -402,15 +412,17 @@ class OrderProcessService
             }
             $order->actual_price = $actualPrice;
             $order->trade_no = $tradeNo;
-            // 区分订单类型
-            // 自动发货
-            if ($order->type == Order::AUTOMATIC_DELIVERY) {
+
+            // 按订单类型分流履约：独立收银台不扣卡密、不发发卡邮件、不计入发卡商品销量
+            if ((int)$order->type === Order::CASHIER_MODE) {
+                $completedOrder = $this->processCashier($order);
+            } elseif ((int)$order->type === Order::AUTOMATIC_DELIVERY) {
                 $completedOrder = $this->processAuto($order);
+                $this->goodsService->salesVolumeIncr($order->goods_id, $order->buy_amount);
             } else {
                 $completedOrder = $this->processManual($order);
+                $this->goodsService->salesVolumeIncr($order->goods_id, $order->buy_amount);
             }
-            // 销量加上
-            $this->goodsService->salesVolumeIncr($order->goods_id, $order->buy_amount);
             DB::commit();
             // 如果开启了server酱
             if (dujiaoka_config_get('is_open_server_jiang', 0) == BaseModel::STATUS_OPEN) {
@@ -428,13 +440,31 @@ class OrderProcessService
             if (dujiaoka_config_get('is_open_qywxbot_push', 0) == BaseModel::STATUS_OPEN) {
                 WorkWeiXinPush::dispatch($order);
             }
-            // 回调事件
-            ApiHook::dispatch($order);
+
+            // 独立收银台走带签名与重试的可靠回调任务，发卡订单保留原 ApiHook
+            if ((int)$order->type === Order::CASHIER_MODE) {
+                CashierNotify::dispatch($order->order_sn);
+            } else {
+                ApiHook::dispatch($order);
+            }
             return $completedOrder;
         } catch (\Exception $exception) {
             DB::rollBack();
             throw new RuleValidationException($exception->getMessage());
         }
+    }
+
+    /**
+     * 处理独立收银台订单（仅更新订单完成状态，不发卡、不发邮件）
+     *
+     * @param Order $order
+     * @return Order
+     */
+    public function processCashier(Order $order): Order
+    {
+        $order->status = Order::STATUS_COMPLETED;
+        $order->save();
+        return $order;
     }
 
     /**

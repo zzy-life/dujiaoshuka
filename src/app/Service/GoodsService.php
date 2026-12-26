@@ -43,7 +43,10 @@ class GoodsService
             ->with(['goods' => function($query) {
                 $query->withCount(['carmis' => function($query) {
                     $query->where('status', Carmis::STATUS_UNSOLD);
-                }])->where('is_open', Goods::STATUS_OPEN)->orderBy('ord', 'DESC');
+                }])
+                    ->where('is_open', Goods::STATUS_OPEN)
+                    ->where('type', '!=', Goods::CASHIER_MODE)
+                    ->orderBy('ord', 'DESC');
             }])
             ->where('is_open', GoodsGroup::STATUS_OPEN)
             ->orderBy('ord', 'DESC')
@@ -98,7 +101,8 @@ class GoodsService
     /**
      * 验证商品状态
      *
-     * @param Goods $goods
+     * @param Goods|null $goods
+     * @param bool $allowCashier 是否允许独立收银台商品通过校验（发卡前台默认禁止）
      * @return Goods
      * @throws RuleValidationException
      *
@@ -106,9 +110,13 @@ class GoodsService
      * @copyright assimon<ashang@utf8.hk>
      * @link      http://utf8.hk/
      */
-    public function validatorGoodsStatus(Goods $goods): Goods
+    public function validatorGoodsStatus(?Goods $goods, bool $allowCashier = false): Goods
     {
         if (empty($goods)) {
+            throw new RuleValidationException(__('dujiaoka.prompt.goods_does_not_exist'));
+        }
+        // 独立收银台专用商品不允许从发卡前台购买页直接下单
+        if (!$allowCashier && (int)$goods->type === Goods::CASHIER_MODE) {
             throw new RuleValidationException(__('dujiaoka.prompt.goods_does_not_exist'));
         }
         // 上架判断.

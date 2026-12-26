@@ -28,9 +28,11 @@ class CarmisService
      */
     public function withGoodsByAmountAndStatusUnsold(int $goodsID, int $byAmount)
     {
+        // 在事务内加行锁，避免高并发回调时多个订单取到同一张未售卡密
         $carmis = Carmis::query()
             ->where('goods_id', $goodsID)
             ->where('status', Carmis::STATUS_UNSOLD)
+            ->lockForUpdate()
             ->take($byAmount)
             ->get();
         return $carmis ? $carmis->toArray() : null;
