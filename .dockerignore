@@ -1,0 +1,13 @@
+**
+!src/
+!src/**
+**/.env*
+**/*.bak
+**/*.log
+**/*.pem
+**/*.key
+src/storage
+src/public/uploads
+src/bootstrap/cache
+src/vendor
+src/node_modules
