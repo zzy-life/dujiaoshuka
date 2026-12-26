@@ -52,8 +52,16 @@ class OrderController extends AdminController
             $grid->column('buy_ip');
             $grid->column('search_pwd')->copyable();
             $grid->column('trade_no')->copyable();
-            $grid->column('status')
-                ->select(OrderModel::getStatusMap());
+            // 按当前视图分流可选状态：独立收银台视图仅提供 待支付 / 已完成 / 已过期
+            $currentScope = (string)request('_scope_', '');
+            if ($currentScope === 'cashier') {
+                $statusOptions = OrderModel::getCashierStatusMap();
+            } elseif ($currentScope === 'card') {
+                $statusOptions = OrderModel::getCardStatusMap();
+            } else {
+                $statusOptions = OrderModel::getStatusMap();
+            }
+            $grid->column('status')->select($statusOptions);
             $grid->column('notify_status')->display(function ($value) {
                 // 仅独立收银台订单展示回调状态，避免发卡订单产生干扰
                 if ((int)$this->type !== OrderModel::CASHIER_MODE) {
@@ -87,6 +95,11 @@ class OrderController extends AdminController
                         $q->where('created_at', '<=', $end);
                     }
                 })->datetime(['useCurrent' => 'day']);
+                $filter->scope('card', '发卡订单')->whereIn('type', [
+                    OrderModel::AUTOMATIC_DELIVERY,
+                    OrderModel::MANUAL_PROCESSING,
+                ]);
+                $filter->scope('cashier', '独立收银台')->where('type', OrderModel::CASHIER_MODE);
                 $filter->scope(admin_trans('dujiaoka.trashed'))->onlyTrashed();
             });
 
@@ -151,33 +164,42 @@ JS;
     protected function detail($id)
     {
         return Show::make($id, new Order(['goods', 'coupon', 'pay']), function (Show $show) {
+            $isCashier = (int)$show->model()->type === OrderModel::CASHIER_MODE;
+
             $show->field('id');
             $show->field('order_sn');
-            $show->field('out_trade_no');
+            if ($isCashier) {
+                $show->field('out_trade_no');
+            }
             $show->field('title');
-            $show->field('email');
-            $show->field('goods.gd_name', admin_trans('order.fields.goods_id'));
-            $show->field('goods_price');
-            $show->field('buy_amount');
-            $show->field('coupon.coupon', admin_trans('order.fields.coupon_id'));
-            $show->field('coupon_discount_price');
-            $show->field('wholesale_discount_price');
-            $show->field('total_price');
-            $show->field('actual_price');
-            $show->field('buy_ip');
-            $show->field('info')->unescape()->as(function ($info) {
-                return  "<textarea class=\"form-control field_wholesale_price_cnf _normal_\"  rows=\"10\" cols=\"30\">" . $info . "</textarea>";
-            });
-            $show->field('pay.pay_name', admin_trans('order.fields.pay_id'));
-            $show->field('status')->using(OrderModel::getStatusMap());
-            $show->field('notify_status')->using(OrderModel::getNotifyStatusMap());
-            $show->field('notified_at');
-            $show->field('notify_url');
-            $show->field('return_url');
-            $show->field('attach');
-            $show->field('search_pwd');
-            $show->field('trade_no');
             $show->field('type')->using(OrderModel::getTypeMap());
+            $show->field('goods.gd_name', admin_trans('order.fields.goods_id'));
+            $show->field('actual_price');
+            $show->field('pay.pay_name', admin_trans('order.fields.pay_id'));
+            $show->field('trade_no');
+            $show->field('status')->using(OrderModel::getStatusMapByType((int)$show->model()->type));
+
+            if ($isCashier) {
+                $show->field('notify_status')->using(OrderModel::getNotifyStatusMap());
+                $show->field('notified_at');
+                $show->field('notify_url');
+                $show->field('return_url');
+                $show->field('attach');
+            } else {
+                $show->field('email');
+                $show->field('goods_price');
+                $show->field('buy_amount');
+                $show->field('coupon.coupon', admin_trans('order.fields.coupon_id'));
+                $show->field('coupon_discount_price');
+                $show->field('wholesale_discount_price');
+                $show->field('total_price');
+                $show->field('info')->unescape()->as(function ($info) {
+                    return  "<textarea class=\"form-control field_wholesale_price_cnf _normal_\"  rows=\"10\" cols=\"30\">" . $info . "</textarea>";
+                });
+                $show->field('search_pwd');
+            }
+
+            $show->field('buy_ip');
             $show->field('created_at');
             $show->field('updated_at');
             $show->disableEditButton();
@@ -192,27 +214,65 @@ JS;
     protected function form()
     {
         return Form::make(new Order(['goods', 'coupon', 'pay']), function (Form $form) {
+            $orderType = (int)$form->model()->type;
+            $isCashier = $orderType === OrderModel::CASHIER_MODE;
+
             $form->display('id');
             $form->display('order_sn');
+            if ($isCashier) {
+                $form->display('out_trade_no');
+            }
             $form->text('title');
+            $form->display('type')->with(function ($value) {
+                $map = OrderModel::getTypeMap();
+                return $map[$value] ?? $value;
+            });
             $form->display('goods.gd_name', admin_trans('order.fields.goods_id'));
-            $form->display('goods_price');
-            $form->display('buy_amount');
-            $form->display('coupon.coupon', admin_trans('order.fields.coupon_id'));
-            $form->display('coupon_discount_price');
-            $form->display('wholesale_discount_price');
-            $form->display('total_price');
             $form->display('actual_price');
-            $form->display('email');
-            $form->textarea('info');
-            $form->display('buy_ip');
             $form->display('pay.pay_name', admin_trans('order.fields.pay_id'));
-            $form->radio('status')->options(OrderModel::getStatusMap());
-            $form->text('search_pwd');
             $form->display('trade_no');
-            $form->radio('type')->options(OrderModel::getTypeMap());
+
+            if ($isCashier) {
+                $form->radio('status')
+                    ->options(OrderModel::getCashierStatusMap())
+                    ->help('独立收银台仅支持待支付、已完成、已过期；手动改为已完成不会自动回调，如需通知请在列表点击“重发回调”');
+                $form->display('notify_url');
+                $form->display('return_url');
+                $form->display('attach');
+            } else {
+                $form->display('goods_price');
+                $form->display('buy_amount');
+                $form->display('coupon.coupon', admin_trans('order.fields.coupon_id'));
+                $form->display('coupon_discount_price');
+                $form->display('wholesale_discount_price');
+                $form->display('total_price');
+                $form->display('email');
+                $form->textarea('info');
+                $form->radio('status')->options(OrderModel::getCardStatusMap());
+                $form->text('search_pwd');
+            }
+
+            $form->display('buy_ip');
             $form->display('created_at');
             $form->display('updated_at');
+
+            // 兜底校验（含列表页行内 select 直接更新）：禁止把收银台订单改成发卡专属状态
+            $form->saving(function (Form $form) {
+                $currentType = (int)$form->model()->type;
+                if ($currentType === 0 && $form->getKey()) {
+                    $existing = OrderModel::query()->find($form->getKey());
+                    if ($existing) {
+                        $currentType = (int)$existing->type;
+                    }
+                }
+
+                if ($currentType === OrderModel::CASHIER_MODE && $form->status !== null && $form->status !== '') {
+                    $allowedStatuses = array_keys(OrderModel::getCashierStatusMap());
+                    if (!in_array((int)$form->status, $allowedStatuses, true)) {
+                        return $form->response()->error('独立收银台订单仅支持：待支付、已完成、已过期');
+                    }
+                }
+            });
         });
     }
 }

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Exceptions\RuleValidationException;
+use App\Http\Controllers\Home\CashierController;
 use App\Models\Order;
 use App\Service\OrderProcessService;
 
@@ -125,6 +126,54 @@ class PayController extends BaseController
             return $this->err($exception->getMessage());
         }
 
+    }
+
+    /**
+     * 独立收银台扫码支付渲染纯净收银台扫码页（支持更换支付方式与返回商户），发卡订单保持原主题不变
+     *
+     * @param string $tpl
+     * @param array $data
+     * @param string $pageTitle
+     * @return \Illuminate\Contracts\Foundation\Application|\Illuminate\Contracts\View\Factory|\Illuminate\View\View
+     */
+    protected function render(string $tpl, $data = [], string $pageTitle = '')
+    {
+        if (
+            $tpl === 'static_pages/qrpay'
+            && $this->order
+            && (int)$this->order->type === Order::CASHIER_MODE
+        ) {
+            $payName = $this->payGateway ? (string)$this->payGateway->pay_name : (string)($data['payname'] ?? '');
+            return view('common/cashier_qrpay', [
+                'order' => $this->order,
+                'payName' => $payName,
+                'qrCode' => (string)($data['qr_code'] ?? ''),
+                'jumpPayUri' => $data['jump_payuri'] ?? null,
+                'actualPrice' => $data['actual_price'] ?? (float)$this->order->actual_price,
+                'remainSeconds' => CashierController::calculateOrderRemainSeconds($this->order),
+                'cashierUrl' => url('cashier/' . $this->order->order_sn),
+                'cancelReturnUrl' => CashierController::buildSafeReturnUrl($this->order, 'cancel'),
+                'expiredReturnUrl' => CashierController::buildSafeReturnUrl($this->order, 'expired'),
+            ]);
+        }
+
+        return parent::render($tpl, $data, $pageTitle);
+    }
+
+    /**
+     * 独立收银台拉起支付失败时退回收银台页提示错误，方便用户直接切换其他支付方式
+     *
+     * @param string $content
+     * @param string $jumpUri
+     * @return \Illuminate\Contracts\Foundation\Application|\Illuminate\Contracts\View\Factory|\Illuminate\Http\RedirectResponse|\Illuminate\View\View
+     */
+    protected function err(string $content, $jumpUri = '')
+    {
+        if ($this->order && (int)$this->order->type === Order::CASHIER_MODE) {
+            return redirect(url('cashier/' . $this->order->order_sn))->with('cashier_error', $content);
+        }
+
+        return parent::err($content, $jumpUri);
     }
 
 }

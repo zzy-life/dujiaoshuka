@@ -78,7 +78,7 @@ class Order extends BaseModel
 
 
     /**
-     * 状态映射
+     * 状态映射（全部状态）
      *
      * @return array
      *
@@ -88,6 +88,16 @@ class Order extends BaseModel
      */
     public static function getStatusMap()
     {
+        return self::getCardStatusMap();
+    }
+
+    /**
+     * 发卡模式订单状态映射
+     *
+     * @return array
+     */
+    public static function getCardStatusMap()
+    {
         return [
             self::STATUS_WAIT_PAY => admin_trans('order.fields.status_wait_pay'),
             self::STATUS_PENDING => admin_trans('order.fields.status_pending'),
@@ -95,8 +105,37 @@ class Order extends BaseModel
             self::STATUS_COMPLETED => admin_trans('order.fields.status_completed'),
             self::STATUS_FAILURE => admin_trans('order.fields.status_failure'),
             self::STATUS_ABNORMAL => admin_trans('order.fields.status_abnormal'),
-            self::STATUS_EXPIRED => admin_trans('order.fields.status_expired')
+            self::STATUS_EXPIRED => admin_trans('order.fields.status_expired'),
         ];
+    }
+
+    /**
+     * 独立收银台模式订单状态映射
+     * 收银台无人工处理/发卡失败/库存异常等发卡流程状态
+     *
+     * @return array
+     */
+    public static function getCashierStatusMap()
+    {
+        return [
+            self::STATUS_WAIT_PAY => admin_trans('order.fields.status_wait_pay'),
+            self::STATUS_COMPLETED => admin_trans('order.fields.status_completed'),
+            self::STATUS_EXPIRED => admin_trans('order.fields.status_expired'),
+        ];
+    }
+
+    /**
+     * 按订单类型返回允许的状态映射
+     *
+     * @param int $type
+     * @return array
+     */
+    public static function getStatusMapByType(int $type)
+    {
+        if ($type === self::CASHIER_MODE) {
+            return self::getCashierStatusMap();
+        }
+        return self::getCardStatusMap();
     }
 
     /**

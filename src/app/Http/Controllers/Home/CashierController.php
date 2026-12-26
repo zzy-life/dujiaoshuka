@@ -48,6 +48,8 @@ class CashierController extends BaseController
                 'payways' => [],
                 'remainSeconds' => 0,
                 'returnUrl' => null,
+                'cancelReturnUrl' => null,
+                'expiredReturnUrl' => null,
             ]);
         }
 
@@ -58,8 +60,10 @@ class CashierController extends BaseController
         }
         $payways = $this->payService->pays($client) ?: [];
 
-        $remainSeconds = $this->calculateRemainSeconds($order);
-        $returnUrl = $this->buildReturnUrl($order);
+        $remainSeconds = self::calculateOrderRemainSeconds($order);
+        $returnUrl = self::buildSafeReturnUrl($order, 'paid');
+        $cancelReturnUrl = self::buildSafeReturnUrl($order, 'cancel');
+        $expiredReturnUrl = self::buildSafeReturnUrl($order, 'expired');
 
         return view('common/cashier', [
             'order' => $order,
@@ -67,6 +71,8 @@ class CashierController extends BaseController
             'payways' => $payways,
             'remainSeconds' => $remainSeconds,
             'returnUrl' => $returnUrl,
+            'cancelReturnUrl' => $cancelReturnUrl,
+            'expiredReturnUrl' => $expiredReturnUrl,
         ]);
     }
 
@@ -140,29 +146,29 @@ class CashierController extends BaseController
             ]);
         }
 
-        if ((int)$order->status === Order::STATUS_EXPIRED || $this->calculateRemainSeconds($order) <= 0) {
+        if ((int)$order->status === Order::STATUS_EXPIRED || self::calculateOrderRemainSeconds($order) <= 0) {
             return response()->json([
                 'code' => 400001,
                 'status' => 'expired',
-                'return_url' => null,
+                'return_url' => self::buildSafeReturnUrl($order, 'expired'),
             ]);
         }
 
         return response()->json([
             'code' => 400000,
             'status' => 'wait_pay',
-            'remain_seconds' => $this->calculateRemainSeconds($order),
+            'remain_seconds' => self::calculateOrderRemainSeconds($order),
             'return_url' => null,
         ]);
     }
 
     /**
-     * 计算收银单剩余可支付秒数
+     * 计算收银单剩余可支付秒数（供收银台页与扫码页共用，保证倒计时一致）
      *
      * @param Order $order
      * @return int
      */
-    private function calculateRemainSeconds(Order $order): int
+    public static function calculateOrderRemainSeconds(Order $order): int
     {
         if ((int)$order->status !== Order::STATUS_WAIT_PAY) {
             return 0;
@@ -177,13 +183,19 @@ class CashierController extends BaseController
         return $diff > 0 ? $diff : 0;
     }
 
+    private function calculateRemainSeconds(Order $order): int
+    {
+        return self::calculateOrderRemainSeconds($order);
+    }
+
     /**
      * 构造带订单参数的上游回跳 URL（仅允许 http/https）
      *
      * @param Order $order
+     * @param string $status paid | cancel | expired
      * @return string|null
      */
-    public static function buildSafeReturnUrl(Order $order): ?string
+    public static function buildSafeReturnUrl(Order $order, string $status = 'paid'): ?string
     {
         $rawUrl = trim((string)$order->return_url);
         if ($rawUrl === '' || !preg_match('/^https?:\/\//i', $rawUrl)) {
@@ -193,7 +205,7 @@ class CashierController extends BaseController
         $query = http_build_query([
             'order_sn' => $order->order_sn,
             'out_trade_no' => $order->out_trade_no,
-            'status' => 'paid',
+            'status' => $status,
         ]);
 
         $separator = strpos($rawUrl, '?') === false ? '?' : '&';

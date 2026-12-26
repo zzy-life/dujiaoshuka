@@ -4,6 +4,7 @@ namespace App\Http\Middleware;
 
 use App\Models\Goods;
 use Closure;
+use Illuminate\Support\Facades\Cache;
 
 /**
  * 独立收银台 API 签名鉴权中间件
@@ -34,8 +35,8 @@ class CashierApiAuth
         if ($timestamp === '' || !ctype_digit($timestamp)) {
             return $this->unauthorized('缺少或非法的 X-Timestamp');
         }
-        if (strlen($nonce) < 8) {
-            return $this->unauthorized('X-Nonce 长度不能少于 8 位');
+        if (strlen($nonce) < 8 || strlen($nonce) > 64) {
+            return $this->unauthorized('X-Nonce 长度须在 8 到 64 位之间');
         }
         if ($signature === '') {
             return $this->unauthorized('缺少 X-Signature');
@@ -66,6 +67,12 @@ class CashierApiAuth
 
         if (!hash_equals($expectedSignature, strtolower($signature))) {
             return $this->unauthorized('签名校验失败');
+        }
+
+        // 验签通过后再记录 X-Nonce 防重放，TTL 覆盖整个 ±300 秒时间戳有效窗口（600 秒）
+        $nonceCacheKey = 'cashier_api_nonce:' . $app->id . ':' . hash('sha256', $nonce);
+        if (!Cache::add($nonceCacheKey, 1, self::MAX_TIMESTAMP_DRIFT * 2)) {
+            return $this->unauthorized('请求已重复，请更换 X-Nonce');
         }
 
         // 将鉴权通过的应用（商品）挂载到当前请求，供后续控制器复用

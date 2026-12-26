@@ -9,6 +9,7 @@ use App\Models\Order;
 use App\Models\Pay;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 
@@ -147,6 +148,88 @@ class CashierApiController extends Controller
 
         $defaultExpire = (int)dujiaoka_config_get('order_expire_time', 5);
         return $this->success($this->formatOrderData($order, $defaultExpire > 0 ? $defaultExpire : 5));
+    }
+
+    /**
+     * 主动关闭未支付的收银单（防与支付回调并发竞争，加行锁处理）
+     * POST /api/cashier/orders/{outTradeNo}/close
+     *
+     * @param Request $request
+     * @param string $outTradeNo
+     * @return \Illuminate\Http\JsonResponse
+     */
+    public function closeOrder(Request $request, string $outTradeNo)
+    {
+        /** @var Goods $app */
+        $app = $request->attributes->get('cashier_app');
+
+        DB::beginTransaction();
+        try {
+            $order = Order::query()
+                ->where('goods_id', $app->id)
+                ->where('type', Order::CASHIER_MODE)
+                ->where('out_trade_no', $outTradeNo)
+                ->lockForUpdate()
+                ->first();
+
+            if (!$order) {
+                DB::rollBack();
+                return $this->fail(404, '订单不存在');
+            }
+
+            if ((int)$order->status === Order::STATUS_EXPIRED) {
+                // 订单已关闭/过期，按幂等成功返回当前状态
+                DB::commit();
+            } elseif ((int)$order->status === Order::STATUS_WAIT_PAY) {
+                $order->status = Order::STATUS_EXPIRED;
+                $order->save();
+                DB::commit();
+            } else {
+                DB::rollBack();
+                return $this->fail(409, '订单已支付或当前状态不允许关闭');
+            }
+        } catch (\Exception $exception) {
+            DB::rollBack();
+            return $this->fail(500, '关闭订单失败，请稍后重试');
+        }
+
+        $defaultExpire = (int)dujiaoka_config_get('order_expire_time', 5);
+        return $this->success($this->formatOrderData($order, $defaultExpire > 0 ? $defaultExpire : 5));
+    }
+
+    /**
+     * 查询当前启用的支付通道列表（仅返回对接所需公开标识）
+     * GET /api/cashier/payways
+     *
+     * @param Request $request
+     * @return \Illuminate\Http\JsonResponse
+     */
+    public function payways(Request $request)
+    {
+        $client = strtolower(trim((string)$request->query('client', 'all')));
+
+        $query = Pay::query()
+            ->where('is_open', Pay::STATUS_OPEN)
+            ->orderBy('id', 'asc');
+
+        if ($client === 'pc') {
+            $query->whereIn('pay_client', [Pay::PAY_CLIENT_PC, Pay::PAY_CLIENT_ALL]);
+        } elseif ($client === 'mobile') {
+            $query->whereIn('pay_client', [Pay::PAY_CLIENT_MOBILE, Pay::PAY_CLIENT_ALL]);
+        }
+
+        $payways = $query->get(['pay_check', 'pay_name', 'pay_method', 'pay_client']);
+        $list = [];
+        foreach ($payways as $way) {
+            $list[] = [
+                'pay_check' => (string)$way->pay_check,
+                'pay_name' => (string)$way->pay_name,
+                'pay_method' => (int)$way->pay_method,
+                'pay_client' => (int)$way->pay_client,
+            ];
+        }
+
+        return $this->success($list);
     }
 
     /**

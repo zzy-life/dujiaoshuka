@@ -1,6 +1,11 @@
 # 独角数卡 · 定制版
 
-应用源码在 `src/`。向 `main` 推送后，[GitHub Actions](https://github.com/zzy-life/dujiaoshuka/actions) 构建镜像、检查 Laravel 版本并发布到 `ghcr.io/zzy-life/dujiaoshuka`。**不会自动更新服务器。** 已有网站请直接看第二节，切勿重新安装。
+应用源码位于 `src/`。推送 Git 标签（如 `v1.0.0`）后，[GitHub Actions](https://github.com/zzy-life/dujiaoshuka/actions) 会自动构建镜像、校验 Laravel 版本并发布到 `ghcr.io/zzy-life/dujiaoshuka`（推送分支不再触发）。**不会自动更新服务器。** 已有网站请直接看第二节，切勿重新安装。
+
+### 相比原版的主要定制改动
+- **发卡与独立收银台并存**：新增“独立收银台”商品类型，按商品实现多应用密钥与回调隔离，提供独立收银页与扫码页，并禁止收银台商品从发卡前台下单或被公开查单页暴露。
+- **全站反收录与首页隔离**：首页改为极简占位页（不再对外暴露商品列表），全站禁止搜索引擎收录并阻断 Referer 泄漏，敏感支付与查单路由禁用缓存。
+- **安全与并发加固**：支付回调履约加数据库行锁防并发重复发卡/重复回调，收银台 API 支持 HMAC-SHA256 签名与 `X-Nonce` 防重放，补齐前台下单与查单限流。
 
 ## 1. 全新安装（空数据库）
 
@@ -99,8 +104,14 @@ docker inspect -f '{{.Config.Image}} {{.Image}}' "$(docker compose ps -q web)"
 
 ## 3. 修改代码、更新与回滚
 
-1. 编辑 `src/`，例如支付宝逻辑在 `src/app/Http/Controllers/Pay/AlipayController.php`，订单页在 `src/resources/views/hyper/static_pages/bill.blade.php`。提交到 `main` 或通过 PR 合并。不要提交生产密钥、订单或备份。
-2. 等待 Actions 成功。镜像标签为 `latest` 和完整的 40 位提交 SHA。生产环境建议用完整 SHA 替换 `latest`，便于准确回退。
+1. 编辑 `src/`，例如支付宝逻辑在 `src/app/Http/Controllers/Pay/AlipayController.php`，订单页在 `src/resources/views/hyper/static_pages/bill.blade.php`。提交到 `main` 后打版本标签并推送以触发镜像构建（不要提交生产密钥、订单或备份）：
+
+```bash
+git tag v1.0.0
+git push origin v1.0.0
+```
+
+2. 等待 Actions 成功。镜像标签包含 Git 标签名（如 `v1.0.0`）、完整 40 位提交 SHA 和 `latest`。生产环境建议将 `compose.yaml` 中的 `latest` 替换为固定版本标签（如 `:v1.0.0`），便于准确升级与回退。
 3. 备份后在服务器原部署目录运行（假设应用服务名为 `web`，数据库和 Redis 已启动）：
 
 ```bash
@@ -109,7 +120,8 @@ docker compose ps
 docker compose logs --tail=80 web
 ```
 
-4. 验证首页、后台、历史订单和测试支付回调。若异常，将 `image` 改回旧镜像或上一完整 SHA，重新创建 `web`。启动脚本会尝试执行数据库迁移；若结构不兼容，单独回退镜像不够，需按备份恢复并核对新增订单。
+4. 涉及表结构变更的版本，容器启动脚本会自动尝试执行数据库迁移；若未自动执行，请手动运行 `docker compose exec web php artisan migrate --force`。
+5. 验证首页、后台、历史订单和测试支付回调。若异常，将 `image` 改回旧版本标签或上一完整 SHA，重新创建 `web`。若数据结构不兼容，单独回退镜像不够，需按备份恢复并核对新增订单。
 
 当前 Dockerfile 使用 `stilleshan/dujiaoka:latest` 提供 PHP、启动脚本和 `vendor`。修改 Composer 依赖或前端构建源文件时，需另行安装依赖或编译资源，当前工作流不会自动执行这些步骤。基础镜像使用旧版 PHP，上线前应评估安全更新并在测试环境验证。
 
@@ -120,14 +132,14 @@ docker compose logs --tail=80 web
 每个外部业务应用对应后台一个类型为**独立收银台**的商品，各应用独立的回调地址与密钥互不干扰，且该商品无法从发卡前台 `/buy/{id}` 访问。
 
 1. 登录后台，进入 `商品管理 -> 新增`。
-2. `商品类型` 选择 **独立收银台**，确认 `是否上架` 为开启状态。
+2. `商品类型` 选择 **独立收银台**（表单会自动隐藏发卡专用的价格、库存、卡密等字段），确认 `是否上架` 为开启状态。
 3. 填写 `回调地址(Api Hook)`（仅支持 `http://` 或 `https://`，用于接收支付成功异步通知）。
 4. `收银台应用密钥` 留空保存会自动生成 64 位随机密钥（`api_secret`），也可自行填写。
-5. 保存后在商品列表或详情页获取：
+5. 保存后在商品**详情页或编辑页**获取：
    - **商品 ID**：对接时的 `X-App-Id`
    - **收银台应用密钥**：对接时的 `api_secret`
 
-> 老库升级后请确保已执行数据库迁移（容器启动脚本会自动尝试运行；若未自动执行，可在容器内运行 `php artisan migrate --force`）。
+> 后台 `订单管理` 支持按 **发卡订单 / 独立收银台** 筛选视图，收银台订单仅允许在 `待支付 / 已完成 / 已过期` 三种状态间流转。
 
 ### 4.2 签名规范（HMAC-SHA256）
 
@@ -137,10 +149,10 @@ docker compose logs --tail=80 web
 | --- | --- |
 | `X-App-Id` | 后台收银台商品 ID |
 | `X-Timestamp` | Unix 秒级时间戳（允许 ±300 秒偏差） |
-| `X-Nonce` | 随机字符串，长度不少于 8 位 |
+| `X-Nonce` | 随机字符串，长度 8~64 位（同一应用 600 秒内不可重复，用于防重放） |
 | `X-Signature` | 小写十六进制 `HMAC-SHA256` 签名 |
 
-签名原文（三段用换行符 `\n` 拼接，`GET` 请求的 `raw_body` 为空字符串）：
+签名原文（三段用换行符 `\n` 拼接，`GET` 或无请求体时 `raw_body` 为空字符串）：
 
 ```text
 {X-Timestamp}\n{X-Nonce}\n{raw_body}
@@ -151,6 +163,23 @@ docker compose logs --tail=80 web
 ```text
 X-Signature = hex_lowercase(hmac_sha256("{X-Timestamp}\n{X-Nonce}\n{raw_body}", api_secret))
 ```
+
+统一错误响应格式：
+
+```json
+{
+  "code": 401,
+  "msg": "签名校验失败",
+  "data": null
+}
+```
+
+常见 HTTP / 业务错误码：
+- `400`：应用未配置合法回调地址
+- `401`：缺少鉴权头、时间戳过期、签名错误、`X-Nonce` 重放或应用已停用
+- `404`：订单不存在（或不属于当前应用）
+- `409`：同一 `out_trade_no` 金额不一致，或关单时订单已支付
+- `422`：请求参数不合法或指定的 `pay_check` 不存在/未启用
 
 ### 4.3 创建收银单
 
@@ -194,7 +223,10 @@ X-Signature = hex_lowercase(hmac_sha256("{X-Timestamp}\n{X-Nonce}\n{raw_body}", 
 }
 ```
 
-拿到 `data.cashier_url` 后，将用户浏览器重定向或新开页面访问该地址即可完成支付。若下单时传入了 `return_url`，用户支付成功后会自动回跳至 `return_url` 并附带查询参数 `order_sn`、`out_trade_no`、`status=paid`。
+拿到 `data.cashier_url` 后，将用户浏览器重定向或新开页面访问该地址即可完成支付。若下单时传入了 `return_url`：
+- 支付成功后自动回跳至 `return_url` 并附带 `order_sn`、`out_trade_no`、`status=paid`；
+- 用户主动返回或订单过期点击返回时，会附带 `status=cancel` 或 `status=expired`；
+- **安全提示**：`return_url` 查询参数未签名，仅作页面引导，**严禁作为发货或入账依据**，必须以异步回调或服务端查单结果为准。订单过期后重新发起支付需更换新的 `out_trade_no`。
 
 `curl` 示例：
 
@@ -237,7 +269,46 @@ curl -X GET "${BASE_URL}/api/cashier/orders/${OUT_TRADE_NO}" \
   -H "X-Signature: ${SIGN}"
 ```
 
-### 4.5 支付成功异步回调
+### 4.5 主动关闭未支付收银单
+
+- **接口**：`POST /api/cashier/orders/{out_trade_no}/close`
+- 上游取消订单或改价时可主动关闭本应用下待支付收银单（置为已过期 `-1`）；已过期订单重复关闭按幂等成功返回；已支付订单返回 `409`。
+
+`curl` 示例：
+
+```bash
+OUT_TRADE_NO="BIZ202612260001"
+TS=$(date +%s)
+NONCE="nonceclose1234"
+SIGN=$(printf "%s\n%s\n" "$TS" "$NONCE" | openssl dgst -sha256 -hmac "$APP_SECRET" | awk '{print $2}')
+
+curl -X POST "${BASE_URL}/api/cashier/orders/${OUT_TRADE_NO}/close" \
+  -H "X-App-Id: ${APP_ID}" \
+  -H "X-Timestamp: ${TS}" \
+  -H "X-Nonce: ${NONCE}" \
+  -H "X-Signature: ${SIGN}"
+```
+
+### 4.6 查询可用支付通道
+
+- **接口**：`GET /api/cashier/payways`（可选查询参数 `?client=all|pc|mobile`）
+- 返回后台当前已启用的支付通道 `pay_check`、`pay_name`、`pay_method`（`1` 跳转 / `2` 扫码）、`pay_client`（`1` PC / `2` 移动端 / `3` 通用），用于建单时传入 `pay_check`。
+
+`curl` 示例：
+
+```bash
+TS=$(date +%s)
+NONCE="noncepayway123"
+SIGN=$(printf "%s\n%s\n" "$TS" "$NONCE" | openssl dgst -sha256 -hmac "$APP_SECRET" | awk '{print $2}')
+
+curl -X GET "${BASE_URL}/api/cashier/payways?client=all" \
+  -H "X-App-Id: ${APP_ID}" \
+  -H "X-Timestamp: ${TS}" \
+  -H "X-Nonce: ${NONCE}" \
+  -H "X-Signature: ${SIGN}"
+```
+
+### 4.7 支付成功异步回调
 
 订单支付成功后，队列会向对应商品配置的 `api_hook` 发起 `POST`（`Content-Type: application/json; charset=utf-8`），并携带 `X-App-Id`、`X-Timestamp`、`X-Nonce`、`X-Signature` 请求头。
 
@@ -259,7 +330,7 @@ curl -X GET "${BASE_URL}/api/cashier/orders/${OUT_TRADE_NO}" \
 ```
 
 上游业务系统处理要求：
-1. 按 4.2 节规范校验时间戳与 `X-Signature` 签名，并核对 `app_id`、`out_trade_no` 与订单金额。
+1. 按 4.2 节规范校验时间戳与 `X-Signature` 签名（务必直接使用 HTTP 原始请求体 `raw_body` 验签，不要 JSON 解码后再重新序列化），并核对 `app_id`、`out_trade_no` 与订单金额。
 2. 保证发货/入账逻辑幂等（同一笔订单可能因重试收到多次回调）。
 3. 处理成功后返回 **HTTP `2xx`**，且响应体为纯文本 `success`（不区分大小写）或 JSON `{"code":0}`。
 4. 若未按约定响应或请求超时（10 秒），系统将按 `10s / 30s / 120s / 600s` 最多自动重试 4 次；也可在后台 `订单管理` 中点击 **重发回调** 手动补发。

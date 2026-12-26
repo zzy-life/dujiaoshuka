@@ -1,7 +1,9 @@
 name: Build and publish Docker image
 on:
   push:
-    branches: [main]
+    # 仅在推送 Git 标签时触发构建，推送分支不再触发
+    tags:
+      - '*'
   workflow_dispatch:
 
 permissions:
@@ -14,7 +16,8 @@ concurrency:
 
 jobs:
   publish:
-    if: github.ref == 'refs/heads/main'
+    # 兜底校验：即使是 workflow_dispatch 手动触发，也必须基于标签才执行构建与发布
+    if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -31,8 +34,11 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Publish revision and latest
+      - name: Publish tag, revision and latest
         run: |
+          # 同时推送提交 SHA、Git 标签名（如 v1.0.0）与 latest 三个镜像标签
           docker push "$IMAGE:$GITHUB_SHA"
+          docker tag "$IMAGE:$GITHUB_SHA" "$IMAGE:$GITHUB_REF_NAME"
+          docker push "$IMAGE:$GITHUB_REF_NAME"
           docker tag "$IMAGE:$GITHUB_SHA" "$IMAGE:latest"
           docker push "$IMAGE:latest"

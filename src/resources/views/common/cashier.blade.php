@@ -170,6 +170,25 @@
             color: #374151;
             font-size: 14px;
             cursor: pointer;
+            display: block;
+            text-align: center;
+            text-decoration: none;
+        }
+        .btn-secondary:hover {
+            background: #f9fafb;
+        }
+        .btn-link-muted {
+            display: block;
+            width: 100%;
+            margin-top: 12px;
+            text-align: center;
+            font-size: 13px;
+            color: #6b7280;
+            text-decoration: none;
+        }
+        .btn-link-muted:hover {
+            color: #374151;
+            text-decoration: underline;
         }
         .alert-box {
             padding: 12px 14px;
@@ -248,6 +267,9 @@
                     <div class="status-icon" style="color: #dc2626;">×</div>
                     <h2 class="status-title">订单已过期</h2>
                     <p class="status-desc">订单 {{ $order->out_trade_no ?: $order->order_sn }} 超时未支付，请返回业务页面重新下单。</p>
+                    @if(!empty($expiredReturnUrl))
+                        <a class="btn-primary" href="{{ $expiredReturnUrl }}">返回业务页面</a>
+                    @endif
                 </div>
             @else
                 @if(session('cashier_error'))
@@ -300,6 +322,9 @@
                         <button type="submit" id="cashier-submit-btn" class="btn-primary">立即支付</button>
                     </form>
                     <button type="button" id="cashier-refresh-btn" class="btn-secondary">我已完成支付，刷新状态</button>
+                    @if(!empty($cancelReturnUrl))
+                        <a id="cashier-return-btn" class="btn-link-muted" href="{{ $cancelReturnUrl }}">取消并返回业务页面</a>
+                    @endif
                 @endif
             @endif
         </div>
@@ -336,10 +361,12 @@
     (function () {
         var remain = {{ (int)$remainSeconds }};
         var statusUrl = @json(url('cashier/' . $order->order_sn . '/status'));
+        var expiredReturnUrl = @json($expiredReturnUrl);
         var countdownText = document.getElementById('countdown-text');
         var countdownBadge = document.getElementById('countdown-badge');
         var submitBtn = document.getElementById('cashier-submit-btn');
         var refreshBtn = document.getElementById('cashier-refresh-btn');
+        var returnBtn = document.getElementById('cashier-return-btn');
 
         // 切换支付方式高亮
         var items = document.querySelectorAll('.payway-item');
@@ -364,6 +391,11 @@
             if (submitBtn) {
                 submitBtn.disabled = true;
                 submitBtn.textContent = '订单已过期';
+            }
+            if (returnBtn && expiredReturnUrl) {
+                returnBtn.href = expiredReturnUrl;
+                returnBtn.textContent = '返回业务页面';
+                returnBtn.className = 'btn-secondary';
             }
         }
 

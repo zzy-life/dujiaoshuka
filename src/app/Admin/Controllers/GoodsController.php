@@ -137,29 +137,77 @@ class GoodsController extends AdminController
         return Form::make(new Goods(), function (Form $form) {
             $form->display('id');
             $form->text('gd_name')->required();
-            $form->text('gd_description');
-            $form->text('gd_keywords');
             $form->select('group_id')->options(
                 GoodsGroupModel::query()->pluck('gp_name', 'id')
             )->required();
-            $form->image('picture')->autoUpload()->uniqueName()->help(admin_trans('goods.helps.picture'));
             $form->radio('type')->options(GoodsModel::getGoodsTypeMap())->default(GoodsModel::AUTOMATIC_DELIVERY)->required();
+
+            // 发卡模式专用字段（切换为独立收银台时自动隐藏）
+            $form->text('gd_description');
+            $form->text('gd_keywords');
+            $form->image('picture')->autoUpload()->uniqueName()->help(admin_trans('goods.helps.picture'));
             $form->currency('retail_price')->default(0)->help(admin_trans('goods.helps.retail_price'));
-            $form->currency('actual_price')->default(0)->required();
-            $form->number('in_stock')->help(admin_trans('goods.helps.in_stock'));
-            $form->number('sales_volume');
-            $form->number('buy_limit_num')->help(admin_trans('goods.helps.buy_limit_num'));
+            $form->currency('actual_price')->default(0);
+            $form->number('in_stock')->default(0)->help(admin_trans('goods.helps.in_stock'));
+            $form->number('sales_volume')->default(0);
+            $form->number('buy_limit_num')->default(0)->help(admin_trans('goods.helps.buy_limit_num'));
             $form->editor('buy_prompt');
             $form->editor('description');
             $form->textarea('other_ipu_cnf')->help(admin_trans('goods.helps.other_ipu_cnf'));
             $form->textarea('wholesale_price_cnf')->help(admin_trans('goods.helps.wholesale_price_cnf'));
+
+            // 通用 / 收银台核心配置字段
             $form->textarea('api_hook')->help(admin_trans('goods.helps.api_hook'));
             $form->text('api_secret')->help(admin_trans('goods.helps.api_secret'));
             $form->number('ord')->default(1)->help(admin_trans('dujiaoka.ord'));
             $form->switch('is_open')->default(GoodsModel::STATUS_OPEN);
 
-            // 保存前处理：兜底非必填 SEO 字段，并为独立收银台商品自动生成签名密钥
+            // 根据商品类型按需展示表单项：独立收银台隐藏价格/库存/卡密等发卡字段，发卡商品隐藏应用密钥
+            $cashierModeValue = GoodsModel::CASHIER_MODE;
+            $toggleScript = <<<JS
+(function () {
+    var cashierType = '{$cashierModeValue}';
+    var cardOnlyFields = [
+        'gd_description', 'gd_keywords', 'picture', 'retail_price',
+        'actual_price', 'in_stock', 'sales_volume', 'buy_limit_num',
+        'buy_prompt', 'description', 'other_ipu_cnf', 'wholesale_price_cnf'
+    ];
+    var cashierOnlyFields = ['api_secret'];
+
+    function setFieldsVisible(names, visible) {
+        names.forEach(function (name) {
+            var \$group = \$('[name="' + name + '"]').closest('.form-group');
+            if (\$group.length) {
+                \$group.toggle(visible);
+            }
+        });
+    }
+
+    function applyGoodsFormLayout() {
+        var currentType = \$('input[name="type"]:checked').val();
+        if (!currentType) {
+            return;
+        }
+        var isCashier = String(currentType) === cashierType;
+        setFieldsVisible(cardOnlyFields, !isCashier);
+        setFieldsVisible(cashierOnlyFields, isCashier);
+    }
+
+    \$(document)
+        .off('change.goodsTypeToggle ifChecked.goodsTypeToggle', 'input[name="type"]')
+        .on('change.goodsTypeToggle ifChecked.goodsTypeToggle', 'input[name="type"]', applyGoodsFormLayout);
+
+    applyGoodsFormLayout();
+})();
+JS;
+            Admin::script($toggleScript);
+
+            // 保存前处理：列表行内局部更新（如切换上架开关/修改排序）不传 type，直接放行；完整表单提交按类型校验
             $form->saving(function (Form $form) {
+                if ($form->type === null) {
+                    return;
+                }
+
                 if (empty($form->gd_description)) {
                     $form->gd_description = (string)$form->gd_name;
                 }
@@ -169,8 +217,8 @@ class GoodsController extends AdminController
 
                 if ((int)$form->type === GoodsModel::CASHIER_MODE) {
                     $apiHook = trim((string)$form->api_hook);
-                    if (empty($apiHook)) {
-                        return $form->response()->error('独立收银台商品必须配置回调地址(Api Hook)');
+                    if (empty($apiHook) || !preg_match('/^https?:\/\//i', $apiHook)) {
+                        return $form->response()->error('独立收银台商品必须配置合法的回调地址(Api Hook，支持 http/https)');
                     }
                     $form->api_hook = $apiHook;
 
@@ -179,6 +227,17 @@ class GoodsController extends AdminController
                         $form->api_secret = bin2hex(random_bytes(32));
                     } else {
                         $form->api_secret = $apiSecret;
+                    }
+
+                    // 隐藏的发卡数值字段兜底为 0，避免空值写入数据库报错
+                    $form->retail_price = $form->retail_price !== null && $form->retail_price !== '' ? $form->retail_price : 0;
+                    $form->actual_price = $form->actual_price !== null && $form->actual_price !== '' ? $form->actual_price : 0;
+                    $form->in_stock = $form->in_stock !== null && $form->in_stock !== '' ? $form->in_stock : 0;
+                    $form->sales_volume = $form->sales_volume !== null && $form->sales_volume !== '' ? $form->sales_volume : 0;
+                    $form->buy_limit_num = $form->buy_limit_num !== null && $form->buy_limit_num !== '' ? $form->buy_limit_num : 0;
+                } else {
+                    if ($form->actual_price === null || $form->actual_price === '') {
+                        return $form->response()->error('发卡商品必须填写实际售价');
                     }
                 }
             });
