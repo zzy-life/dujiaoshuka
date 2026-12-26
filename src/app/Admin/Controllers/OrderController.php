@@ -28,62 +28,113 @@ class OrderController extends AdminController
     protected function grid()
     {
         return Grid::make(new Order(['goods', 'coupon', 'pay']), function (Grid $grid) {
+            // 按当前视图隔离列展示：发卡视图不展示收银台列，收银台视图不展示发卡列
+            $currentScope = (string)request('_scope_', '');
+            $isCashierScope = $currentScope === 'cashier';
+            $isCardScope = $currentScope === 'card';
+
             $grid->model()->orderBy('id', 'DESC');
             $grid->column('id')->sortable();
-            $grid->column('order_sn')->copyable();
-            $grid->column('out_trade_no')->copyable();
-            $grid->column('title');
+            // 订单号保留一键复制并限制最大显示宽度，防止撑宽表格
+            $grid->column('order_sn')->copyable()->display(function ($html) {
+                $raw = (string)$this->order_sn;
+                if ($raw === '') {
+                    return '-';
+                }
+                return '<div style="max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="' . e($raw) . '">' . $html . '</div>';
+            });
+            if (!$isCardScope) {
+                $grid->column('out_trade_no')->copyable();
+            }
             $grid->column('type')->using(OrderModel::getTypeMap())
                 ->label([
                     OrderModel::AUTOMATIC_DELIVERY => Admin::color()->success(),
                     OrderModel::MANUAL_PROCESSING => Admin::color()->info(),
                     OrderModel::CASHIER_MODE => Admin::color()->primary(),
                 ]);
-            $grid->column('email')->copyable();
+            if (!$isCashierScope) {
+                $grid->column('email')->copyable();
+            }
             $grid->column('goods.gd_name', admin_trans('order.fields.goods_id'));
-            $grid->column('goods_price');
-            $grid->column('buy_amount');
-            $grid->column('total_price');
-            $grid->column('coupon.coupon', admin_trans('order.fields.coupon_id'));
-            $grid->column('coupon_discount_price');
-            $grid->column('wholesale_discount_price');
+            if (!$isCashierScope) {
+                $grid->column('goods_price')->display(function ($value) {
+                    return (int)$this->type === OrderModel::CASHIER_MODE ? '-' : $value;
+                });
+                $grid->column('buy_amount')->display(function ($value) {
+                    return (int)$this->type === OrderModel::CASHIER_MODE ? '-' : $value;
+                });
+                $grid->column('total_price')->display(function ($value) {
+                    return (int)$this->type === OrderModel::CASHIER_MODE ? '-' : $value;
+                });
+                $grid->column('coupon_discount_price')->display(function ($value) {
+                    return (int)$this->type === OrderModel::CASHIER_MODE ? '-' : $value;
+                });
+                $grid->column('wholesale_discount_price')->display(function ($value) {
+                    return (int)$this->type === OrderModel::CASHIER_MODE ? '-' : $value;
+                });
+            }
             $grid->column('actual_price');
             $grid->column('pay.pay_name', admin_trans('order.fields.pay_id'));
-            $grid->column('buy_ip');
-            $grid->column('search_pwd')->copyable();
-            $grid->column('trade_no')->copyable();
+            // 第三方支付订单号保留一键复制并限制最大显示宽度，防止撑宽表格
+            $grid->column('trade_no')->copyable()->display(function ($html) {
+                $raw = (string)$this->trade_no;
+                if ($raw === '') {
+                    return '-';
+                }
+                return '<div style="max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="' . e($raw) . '">' . $html . '</div>';
+            });
             // 按当前视图分流可选状态：独立收银台视图仅提供 待支付 / 已完成 / 已过期
-            $currentScope = (string)request('_scope_', '');
-            if ($currentScope === 'cashier') {
+            if ($isCashierScope) {
                 $statusOptions = OrderModel::getCashierStatusMap();
-            } elseif ($currentScope === 'card') {
+            } elseif ($isCardScope) {
                 $statusOptions = OrderModel::getCardStatusMap();
             } else {
                 $statusOptions = OrderModel::getStatusMap();
             }
             $grid->column('status')->select($statusOptions);
-            $grid->column('notify_status')->display(function ($value) {
-                // 仅独立收银台订单展示回调状态，避免发卡订单产生干扰
-                if ((int)$this->type !== OrderModel::CASHIER_MODE) {
-                    return '-';
-                }
-                $map = OrderModel::getNotifyStatusMap();
-                return $map[$value] ?? '-';
-            });
+            if (!$isCardScope) {
+                $grid->column('notify_status')->display(function ($value) {
+                    // 仅独立收银台订单展示回调状态，避免发卡订单产生干扰
+                    if ((int)$this->type !== OrderModel::CASHIER_MODE) {
+                        return '-';
+                    }
+                    $map = OrderModel::getNotifyStatusMap();
+                    return $map[$value] ?? '-';
+                });
+            }
             $grid->column('created_at');
             $grid->column('updated_at')->sortable();
             $grid->disableCreateButton();
-            $grid->filter(function (Grid\Filter $filter) {
+            $grid->filter(function (Grid\Filter $filter) use ($isCashierScope, $isCardScope, $statusOptions) {
                 $filter->equal('order_sn');
-                $filter->equal('out_trade_no');
+                if (!$isCardScope) {
+                    $filter->equal('out_trade_no');
+                }
                 $filter->like('title');
-                $filter->equal('status')->select(OrderModel::getStatusMap());
-                $filter->equal('notify_status')->select(OrderModel::getNotifyStatusMap());
-                $filter->equal('email');
+                if (!$isCashierScope) {
+                    // 按卡密/订单详情模糊筛选（自动发货卡密保存在 orders.info 字段）
+                    $filter->like('info', '卡密');
+                }
+                $filter->equal('status')->select($statusOptions);
+                if (!$isCardScope) {
+                    $filter->equal('notify_status')->select(OrderModel::getNotifyStatusMap());
+                }
+                if (!$isCashierScope) {
+                    $filter->equal('email');
+                }
                 $filter->equal('trade_no');
                 $filter->equal('type')->select(OrderModel::getTypeMap());
-                $filter->equal('goods_id')->select(Goods::query()->pluck('gd_name', 'id'));
-                $filter->equal('coupon_id')->select(Coupon::query()->pluck('coupon', 'id'));
+                if ($isCashierScope) {
+                    $goodsOptions = Goods::query()->where('type', Goods::CASHIER_MODE)->pluck('gd_name', 'id');
+                } elseif ($isCardScope) {
+                    $goodsOptions = Goods::query()->where('type', '!=', Goods::CASHIER_MODE)->pluck('gd_name', 'id');
+                } else {
+                    $goodsOptions = Goods::query()->pluck('gd_name', 'id');
+                }
+                $filter->equal('goods_id')->select($goodsOptions);
+                if (!$isCashierScope) {
+                    $filter->equal('coupon_id')->select(Coupon::query()->pluck('coupon', 'id'));
+                }
                 $filter->equal('pay_id')->select(Pay::query()->pluck('pay_name', 'id'));
                 $filter->whereBetween('created_at', function ($q) {
                     $start = $this->input['start'] ?? null;

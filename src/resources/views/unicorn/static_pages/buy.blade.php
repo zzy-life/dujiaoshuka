@@ -31,7 +31,12 @@
                                     <div class="card-body p-4">
                                         <h3 class="card-title">{{ $gd_name }}</h3>
                                         <h6>
-                                            <small class="text-muted">{{__('goods.fields.in_stock')}}：{{ $in_stock }}</small>
+                                            {{-- 库存仅展示有/无，不暴露具体数量 --}}
+                                            @if($in_stock > 0)
+                                                <small class="text-muted">{{ __('goods.fields.in_stock') }}：有</small>
+                                            @else
+                                                <small class="text-danger">{{ __('goods.fields.in_stock') }}：无</small>
+                                            @endif
                                         </h6>
                                         @if($buy_limit_num > 0)
                                             <h6><small class="badge bg-danger">
@@ -185,16 +190,17 @@
 @section('js')
 <script src="/assets/unicorn/js/bootstrap-input-spinner.js"></script>
 <script>
-            @if(!empty($buy_prompt))
             var myModal = new bootstrap.Modal(document.getElementById('staticBackdrop'))
+            @if(!empty($buy_prompt))
             $(function(){
                 myModal.show()
             });
             @endif
             $("input[type='number']").inputSpinner();
             $('#submit').click(function(){
-                if($("input[name='by_amount']").val() > {{ $in_stock }}){
-                    {{-- 数量不允许大于库存 --}}
+                var hasStock = {{ $in_stock > 0 ? 'true' : 'false' }};
+                if(!hasStock){
+                    {{-- 无库存时拦截下单，具体超库存校验由后端完成，避免前端源码暴露真实库存数 --}}
                     $(".modal-body").html("{{ __('dujiaoka.prompt.inventory_shortage') }}")
                     myModal.show()
                     return false;

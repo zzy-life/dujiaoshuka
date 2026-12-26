@@ -45,8 +45,9 @@ class CouponController extends AdminController
             });
             $grid->filter(function (Grid\Filter $filter) {
                 $filter->equal('id');
+                // 优惠码仅适用于发卡商品，排除独立收银台商品
                 $filter->equal('goods.goods_id', admin_trans('coupon.fields.goods_id'))->select(
-                    Goods::query()->pluck('gd_name', 'id')
+                    Goods::query()->where('type', '!=', Goods::CASHIER_MODE)->pluck('gd_name', 'id')
                 );
                 $filter->scope(admin_trans('dujiaoka.trashed'))->onlyTrashed();
             });
@@ -96,7 +97,7 @@ class CouponController extends AdminController
         return Form::make(Coupon::with('goods'), function (Form $form) {
             $form->display('id');
             $form->multipleSelect('goods', admin_trans('coupon.fields.goods_id'))
-                ->options(Goods::all()->pluck('gd_name', 'id'))
+                ->options(Goods::query()->where('type', '!=', Goods::CASHIER_MODE)->pluck('gd_name', 'id'))
                 ->customFormat(function ($v) {
                     if (! $v) {
                         return [];

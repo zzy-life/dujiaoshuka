@@ -27,8 +27,12 @@
                         {{-- 人工发货 --}}
                         <span class="badge badge-outline-danger">{{ __('hyper.buy_charge') }}</span>
                     @endif
-                    {{-- 库存 --}}
-                    <span class="badge badge-outline-primary">{{ __('hyper.buy_in_stock') }}({{ $in_stock }})</span>
+                    {{-- 库存仅展示有/无，不暴露具体数量 --}}
+                    @if($in_stock > 0)
+                        <span class="badge badge-outline-primary">{{ __('hyper.buy_in_stock') }}：有</span>
+                    @else
+                        <span class="badge badge-outline-danger">{{ __('hyper.buy_in_stock') }}：无</span>
+                    @endif
                     @if($buy_limit_num > 0)
                         <span class="badge badge-outline-dark"> {{__('hyper.buy_purchase_restrictions')}}({{ $buy_limit_num }})</span>
                     @endif
@@ -183,8 +187,9 @@
             $.NotificationApp.send("{{ __('hyper.buy_warning') }}","{{ __('hyper.buy_zero_quantity') }}","top-center","rgba(0,0,0,0.2)","info");
             return false;
         }
-        if($("input[name='by_amount']").val() > {{ $in_stock }}){
-            {{-- 数量不允许大于库存 --}}
+        var hasStock = {{ $in_stock > 0 ? 'true' : 'false' }};
+        if(!hasStock){
+            {{-- 无库存时拦截下单，具体超库存校验由后端完成，避免前端源码暴露真实库存数 --}}
             $.NotificationApp.send("{{ __('hyper.buy_warning') }}","{{ __('hyper.buy_exceeds_stock') }}","top-center","rgba(0,0,0,0.2)","info");
             return false;
         }

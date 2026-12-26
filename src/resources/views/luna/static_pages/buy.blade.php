@@ -70,7 +70,12 @@
                                             <span
                                                 class="small-tips tips-yellow">{{ __('goods.fields.manual_processing') }}</span>
                                         @endif
-                                        <span class="small-tips tips-blue">{{__('goods.fields.in_stock')}}({{ $in_stock }})</span>
+                                        {{-- 库存仅展示有/无，不暴露具体数量 --}}
+                                        @if($in_stock > 0)
+                                            <span class="small-tips tips-blue">{{ __('goods.fields.in_stock') }}：有</span>
+                                        @else
+                                            <span class="small-tips tips-red">{{ __('goods.fields.in_stock') }}：无</span>
+                                        @endif
                                         @if($buy_limit_num > 0)
                                             <span class="small-tips tips-red"> {{__('dujiaoka.purchase_limit')}}({{ $buy_limit_num }})</span>
                                         @endif
@@ -331,7 +336,8 @@
         {!! $buy_prompt !!}
     </div>
     </body>
-    <script>let stock = {{ $in_stock }}, limitNum = {{$buy_limit_num}};</script>
+    {{-- 前端仅区分有/无库存，避免源码暴露真实库存数；超库存校验由后端完成 --}}
+    <script>let stock = {{ $in_stock > 0 ? 999999 : 0 }}, limitNum = {{$buy_limit_num}};</script>
 @endsection
 @section('js')
     <script src="https://cdn.bootcss.com/jquery/2.1.0/jquery.min.js"></script>

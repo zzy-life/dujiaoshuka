@@ -41,8 +41,12 @@ class GoodsController extends AdminController
                     GoodsModel::MANUAL_PROCESSING => Admin::color()->info(),
                     GoodsModel::CASHIER_MODE => Admin::color()->primary(),
                 ]);
-            $grid->column('retail_price');
-            $grid->column('actual_price')->sortable();
+            $grid->column('retail_price')->display(function ($value) {
+                return (int)$this->type === GoodsModel::CASHIER_MODE ? '-' : $value;
+            });
+            $grid->column('actual_price')->sortable()->display(function ($value) {
+                return (int)$this->type === GoodsModel::CASHIER_MODE ? '-' : $value;
+            });
             $grid->column('in_stock')->display(function () {
                 // 自动发货显示未售卡密数；独立收银台无库存概念
                 if ($this->type == GoodsModel::AUTOMATIC_DELIVERY) {
@@ -55,7 +59,9 @@ class GoodsController extends AdminController
                     return $this->in_stock;
                 }
             });
-            $grid->column('sales_volume');
+            $grid->column('sales_volume')->display(function ($value) {
+                return (int)$this->type === GoodsModel::CASHIER_MODE ? '-' : $value;
+            });
             $grid->column('ord')->editable()->sortable();
             $grid->column('is_open')->switch();
             $grid->column('created_at')->sortable();
@@ -93,20 +99,15 @@ class GoodsController extends AdminController
     protected function detail($id)
     {
         return Show::make($id, new Goods(), function (Show $show) {
+            $isCashier = (int)$show->model()->type === GoodsModel::CASHIER_MODE;
+
             $show->id('id');
             $show->field('gd_name');
-            $show->field('gd_description');
-            $show->field('gd_keywords');
-            $show->field('picture')->image();
-            $show->field('retail_price');
-            $show->field('actual_price');
-            $show->field('in_stock');
-            $show->field('ord');
-            $show->field('sales_volume');
             $show->field('type')->as(function ($type) {
                 $map = GoodsModel::getGoodsTypeMap();
                 return $map[$type] ?? '';
             });
+            $show->field('ord');
             $show->field('is_open')->as(function ($isOpen) {
                 if ($isOpen == GoodsGroupModel::STATUS_OPEN) {
                     return admin_trans('dujiaoka.status_open');
@@ -114,16 +115,39 @@ class GoodsController extends AdminController
                     return admin_trans('dujiaoka.status_close');
                 }
             });
-            $show->wholesale_price_cnf()->unescape()->as(function ($wholesalePriceCnf) {
-                return  "<textarea class=\"form-control field_wholesale_price_cnf _normal_\"  rows=\"10\" cols=\"30\">" . $wholesalePriceCnf . "</textarea>";
-            });
-            $show->other_ipu_cnf()->unescape()->as(function ($otherIpuCnf) {
-                return  "<textarea class=\"form-control field_wholesale_price_cnf _normal_\"  rows=\"10\" cols=\"30\">" . $otherIpuCnf . "</textarea>";
-            });
-            $show->api_hook()->unescape()->as(function ($apiHook) {
-                return  "<textarea class=\"form-control field_wholesale_price_cnf _normal_\"  rows=\"10\" cols=\"30\">" . $apiHook . "</textarea>";
-            });
-            $show->field('api_secret');
+
+            if ($isCashier) {
+                // 独立收银台商品仅展示回调地址与应用密钥，隐藏价格/库存/卡密等发卡字段
+                $show->api_hook()->unescape()->as(function ($apiHook) {
+                    return  "<textarea class=\"form-control field_wholesale_price_cnf _normal_\"  rows=\"10\" cols=\"30\">" . $apiHook . "</textarea>";
+                });
+                $show->field('api_secret');
+            } else {
+                // 发卡商品仅展示发卡相关字段，不展示收银台应用密钥
+                $show->field('gd_description');
+                $show->field('gd_keywords');
+                $show->field('picture')->image();
+                $show->field('retail_price');
+                $show->field('actual_price');
+                $show->field('in_stock')->as(function ($value) {
+                    if ((int)$this->type === GoodsModel::AUTOMATIC_DELIVERY) {
+                        return Carmis::query()->where('goods_id', $this->id)
+                            ->where('status', Carmis::STATUS_UNSOLD)
+                            ->count();
+                    }
+                    return $value;
+                });
+                $show->field('sales_volume');
+                $show->wholesale_price_cnf()->unescape()->as(function ($wholesalePriceCnf) {
+                    return  "<textarea class=\"form-control field_wholesale_price_cnf _normal_\"  rows=\"10\" cols=\"30\">" . $wholesalePriceCnf . "</textarea>";
+                });
+                $show->other_ipu_cnf()->unescape()->as(function ($otherIpuCnf) {
+                    return  "<textarea class=\"form-control field_wholesale_price_cnf _normal_\"  rows=\"10\" cols=\"30\">" . $otherIpuCnf . "</textarea>";
+                });
+                $show->api_hook()->unescape()->as(function ($apiHook) {
+                    return  "<textarea class=\"form-control field_wholesale_price_cnf _normal_\"  rows=\"10\" cols=\"30\">" . $apiHook . "</textarea>";
+                });
+            }
         });
     }
 
