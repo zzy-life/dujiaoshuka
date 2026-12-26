@@ -13,12 +13,12 @@ use Illuminate\Http\Request;
 |
 */
 
-Route::middleware('auth:api')->get('/user', function (Request $request) {
+Route::middleware(['auth:api', 'throttle:60,1'])->get('/user', function (Request $request) {
     return $request->user();
 });
 
-// 独立收银台服务端对接 API（按商品 ID + HMAC-SHA256 签名鉴权）
-Route::group(['prefix' => 'cashier', 'namespace' => 'Api', 'middleware' => ['cashier.auth']], function () {
+// 独立收银台服务端对接 API（按商品 ID + HMAC-SHA256 签名鉴权，放宽服务端出口 IP 限流）
+Route::group(['prefix' => 'cashier', 'namespace' => 'Api', 'middleware' => ['throttle:300,1', 'cashier.auth']], function () {
     Route::get('payways', 'CashierApiController@payways');
     Route::post('orders', 'CashierApiController@createOrder');
     Route::get('orders/{outTradeNo}', 'CashierApiController@queryOrder');

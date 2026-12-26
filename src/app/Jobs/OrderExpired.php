@@ -52,12 +52,14 @@ class OrderExpired implements ShouldQueue
      */
     public function handle()
     {
-        // 如果x分钟后还没支付就算过期
+        // 如果x分钟后还没支付就算过期（原子更新确保不覆盖已支付订单）
         $order = app('Service\OrderService')->detailOrderSN($this->orderSN);
-        if ($order && $order->status == Order::STATUS_WAIT_PAY) {
-            app('Service\OrderService')->expiredOrderSN($this->orderSN);
-            // 回退优惠券
-            CouponBack::dispatch($order);
+        if ($order && (int)$order->status === Order::STATUS_WAIT_PAY) {
+            $expired = app('Service\OrderService')->expiredOrderSN($this->orderSN);
+            // 仅在实际置为过期且使用过优惠码时回退优惠券
+            if ($expired && !empty($order->coupon_id)) {
+                CouponBack::dispatch($order);
+            }
         }
     }
 }

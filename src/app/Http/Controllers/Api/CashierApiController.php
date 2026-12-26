@@ -8,6 +8,7 @@ use App\Models\Goods;
 use App\Models\Order;
 use App\Models\Pay;
 use Carbon\Carbon;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
@@ -33,7 +34,7 @@ class CashierApiController extends Controller
         $validator = Validator::make($request->all(), [
             'out_trade_no' => ['required', 'string', 'max:128'],
             'title' => ['required', 'string', 'max:200'],
-            'amount' => ['required', 'numeric', 'gt:0', 'regex:/^\d+(\.\d{1,2})?$/'],
+            'amount' => ['required', 'numeric', 'gt:0', 'lte:99999999.99', 'regex:/^\d+(\.\d{1,2})?$/'],
             'return_url' => ['nullable', 'url', 'max:500'],
             'attach' => ['nullable', 'string', 'max:2000'],
             'pay_check' => ['nullable', 'string', 'max:50'],
@@ -42,6 +43,7 @@ class CashierApiController extends Controller
             'title.required' => 'title 不能为空',
             'amount.required' => 'amount 不能为空',
             'amount.gt' => 'amount 必须大于 0',
+            'amount.lte' => 'amount 超出允许的最大金额限制',
             'amount.regex' => 'amount 最多保留 2 位小数',
             'return_url.url' => 'return_url 必须是合法的 URL',
         ]);
@@ -61,7 +63,8 @@ class CashierApiController extends Controller
         }
 
         $outTradeNo = trim((string)$request->input('out_trade_no'));
-        $amount = number_format((float)$request->input('amount'), 2, '.', '');
+        // 使用精确小数运算格式化金额，避免浮点精度误差
+        $amount = bcadd(trim((string)$request->input('amount')), '0', 2);
         // 统一使用后台配置的订单过期时间，确保队列过期与收银台前端倒计时完全一致
         $defaultExpire = (int)dujiaoka_config_get('order_expire_time', 5);
         $expireMinutes = $defaultExpire > 0 ? $defaultExpire : 5;
@@ -115,7 +118,26 @@ class CashierApiController extends Controller
         $order->attach = $request->input('attach');
         $order->status = Order::STATUS_WAIT_PAY;
         $order->notify_status = Order::NOTIFY_STATUS_WAIT;
-        $order->save();
+
+        try {
+            $order->save();
+        } catch (QueryException $exception) {
+            // 并发重试提交相同 out_trade_no 命中唯一索引冲突时，回查原订单走幂等返回
+            $sqlState = (string)($exception->errorInfo[0] ?? $exception->getCode());
+            if ($sqlState === '23000') {
+                $existingOrder = Order::query()
+                    ->where('goods_id', $app->id)
+                    ->where('out_trade_no', $outTradeNo)
+                    ->first();
+                if ($existingOrder) {
+                    if (bccomp((string)$existingOrder->actual_price, $amount, 2) !== 0) {
+                        return $this->fail(409, '外部订单号已存在且金额不一致');
+                    }
+                    return $this->success($this->formatOrderData($existingOrder, $expireMinutes));
+                }
+            }
+            throw $exception;
+        }
 
         // 延时队列处理超时未支付订单过期
         OrderExpired::dispatch($order->order_sn)->delay(Carbon::now()->addMinutes($expireMinutes));

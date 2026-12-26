@@ -2,7 +2,6 @@
 
 namespace App\Http\Middleware;
 
-use App\Providers\AppServiceProvider;
 use Closure;
 
 class DujiaoSystem
@@ -16,42 +15,47 @@ class DujiaoSystem
      */
     public function handle($request, Closure $next)
     {
-        $adminOverrides = [];
+        // 仅访问后台路径时按需覆写 Dcat Admin 配置，避免对前台/轮询/API 请求做无效开销
+        $adminPrefix = trim((string)config('admin.route.prefix', 'admin'), '/');
+        $isAdminRequest = $adminPrefix !== '' && ($request->is($adminPrefix) || $request->is($adminPrefix . '/*'));
 
-        // 检测 https，保持后台资源与表单跳转使用 https
-        if ($request->getScheme() == 'https') {
-            $adminOverrides['https'] = true;
-        }
+        if ($isAdminRequest) {
+            $adminOverrides = [];
 
-        // 已安装站点同步后台名称与 Logo 到系统设置，避免 config/admin.php 硬编码
-        if (file_exists(base_path('install.lock'))) {
-            $siteTitle = dujiaoka_config_get('title');
-            $textLogo = dujiaoka_config_get('text_logo');
-            $imgLogo = dujiaoka_config_get('img_logo');
-
-            if (!empty($siteTitle)) {
-                $adminOverrides['name'] = $siteTitle;
-                $adminOverrides['title'] = $siteTitle . ' - 后台管理';
+            // 检测 https，保持后台资源与表单跳转使用 https
+            if ($request->getScheme() == 'https') {
+                $adminOverrides['https'] = true;
             }
 
-            // 后台侧边栏 Logo 优先使用系统设置中的图片 Logo 与文字 Logo
-            if (!empty($imgLogo) || !empty($textLogo)) {
-                $logoImgUrl = !empty($imgLogo)
-                    ? picture_ulr($imgLogo)
-                    : '/vendor/dujiaoka-admin/images/logo.jpg';
-                $logoText = !empty($textLogo) ? e($textLogo) : e($siteTitle ?: '后台管理');
-                $safeImgUrl = e($logoImgUrl);
+            // 已安装站点同步后台名称与 Logo 到系统设置，避免 config/admin.php 硬编码
+            if (file_exists(base_path('install.lock'))) {
+                $siteTitle = dujiaoka_config_get('title');
+                $textLogo = dujiaoka_config_get('text_logo');
+                $imgLogo = dujiaoka_config_get('img_logo');
 
-                $adminOverrides['logo'] = '<img src="' . $safeImgUrl . '" width="35"> &nbsp;' . $logoText;
-                $adminOverrides['logo-mini'] = '<img src="' . $safeImgUrl . '">';
+                if (!empty($siteTitle)) {
+                    $adminOverrides['name'] = $siteTitle;
+                    $adminOverrides['title'] = $siteTitle . ' - 后台管理';
+                }
+
+                // 后台侧边栏 Logo 优先使用系统设置中的图片 Logo 与文字 Logo
+                if (!empty($imgLogo) || !empty($textLogo)) {
+                    $logoImgUrl = !empty($imgLogo)
+                        ? picture_ulr($imgLogo)
+                        : '/vendor/dujiaoka-admin/images/logo.jpg';
+                    $logoText = !empty($textLogo) ? e($textLogo) : e($siteTitle ?: '后台管理');
+                    $safeImgUrl = e($logoImgUrl);
+
+                    $adminOverrides['logo'] = '<img src="' . $safeImgUrl . '" width="35"> &nbsp;' . $logoText;
+                    $adminOverrides['logo-mini'] = '<img src="' . $safeImgUrl . '">';
+                }
             }
-        }
 
-        if (!empty($adminOverrides)) {
-            config([
-                'admin' => array_merge(config('admin'), $adminOverrides)
-            ]);
-            (new AppServiceProvider(app()))->register();
+            if (!empty($adminOverrides)) {
+                config([
+                    'admin' => array_merge(config('admin'), $adminOverrides)
+                ]);
+            }
         }
 
         $response = $next($request);

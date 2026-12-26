@@ -119,7 +119,7 @@ class GoodsController extends AdminController
             if ($isCashier) {
                 // 独立收银台商品仅展示回调地址与应用密钥，隐藏价格/库存/卡密等发卡字段
                 $show->api_hook()->unescape()->as(function ($apiHook) {
-                    return  "<textarea class=\"form-control field_wholesale_price_cnf _normal_\"  rows=\"10\" cols=\"30\">" . $apiHook . "</textarea>";
+                    return  "<textarea class=\"form-control field_wholesale_price_cnf _normal_\"  rows=\"10\" cols=\"30\">" . e($apiHook) . "</textarea>";
                 });
                 $show->field('api_secret');
             } else {
@@ -139,13 +139,13 @@ class GoodsController extends AdminController
                 });
                 $show->field('sales_volume');
                 $show->wholesale_price_cnf()->unescape()->as(function ($wholesalePriceCnf) {
-                    return  "<textarea class=\"form-control field_wholesale_price_cnf _normal_\"  rows=\"10\" cols=\"30\">" . $wholesalePriceCnf . "</textarea>";
+                    return  "<textarea class=\"form-control field_wholesale_price_cnf _normal_\"  rows=\"10\" cols=\"30\">" . e($wholesalePriceCnf) . "</textarea>";
                 });
                 $show->other_ipu_cnf()->unescape()->as(function ($otherIpuCnf) {
-                    return  "<textarea class=\"form-control field_wholesale_price_cnf _normal_\"  rows=\"10\" cols=\"30\">" . $otherIpuCnf . "</textarea>";
+                    return  "<textarea class=\"form-control field_wholesale_price_cnf _normal_\"  rows=\"10\" cols=\"30\">" . e($otherIpuCnf) . "</textarea>";
                 });
                 $show->api_hook()->unescape()->as(function ($apiHook) {
-                    return  "<textarea class=\"form-control field_wholesale_price_cnf _normal_\"  rows=\"10\" cols=\"30\">" . $apiHook . "</textarea>";
+                    return  "<textarea class=\"form-control field_wholesale_price_cnf _normal_\"  rows=\"10\" cols=\"30\">" . e($apiHook) . "</textarea>";
                 });
             }
         });

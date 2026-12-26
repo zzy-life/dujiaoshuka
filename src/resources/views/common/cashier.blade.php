@@ -200,6 +200,10 @@
             background: #fee2e2;
             color: #991b1b;
         }
+        .alert-info {
+            background: #eff6ff;
+            color: #1e40af;
+        }
         .alert-success {
             background: #dcfce7;
             color: #166534;
@@ -272,6 +276,9 @@
                     @endif
                 </div>
             @else
+                @if(!empty($fromReturn))
+                    <div class="alert-box alert-info">正在确认支付结果，请稍候片刻，切勿重复付款。</div>
+                @endif
                 @if(session('cashier_error'))
                     <div class="alert-box alert-error">{{ session('cashier_error') }}</div>
                 @endif
@@ -304,10 +311,17 @@
                 @else
                     <form id="cashier-pay-form" action="{{ url('cashier/' . $order->order_sn . '/pay') }}" method="post">
                         {{ csrf_field() }}
-                        <p class="section-title">选择支付方式</p>
+                        <p class="section-title">{{ !empty($lockedPayId) ? '当前已锁定支付方式' : '选择支付方式' }}</p>
                         <div class="payway-list">
                             @php
-                                $selectedPayId = $order->pay_id ?: ($payways[0]['id'] ?? 0);
+                                // 若预选通道不在当前终端可用列表中，回退选中第一个可用通道，避免提交时未选中报错
+                                $paywayIds = array_map('intval', array_column($payways, 'id'));
+                                $preferredPayId = (int)($lockedPayId ?: $order->pay_id);
+                                if ($preferredPayId > 0 && in_array($preferredPayId, $paywayIds, true)) {
+                                    $selectedPayId = $preferredPayId;
+                                } else {
+                                    $selectedPayId = (int)($payways[0]['id'] ?? 0);
+                                }
                             @endphp
                             @foreach($payways as $way)
                                 <label class="payway-item {{ (int)$selectedPayId === (int)$way['id'] ? 'active' : '' }}">
@@ -319,7 +333,7 @@
                                 </label>
                             @endforeach
                         </div>
-                        <button type="submit" id="cashier-submit-btn" class="btn-primary">立即支付</button>
+                        <button type="submit" id="cashier-submit-btn" class="btn-primary">{{ !empty($lockedPayId) ? '继续支付' : '立即支付' }}</button>
                     </form>
                     <button type="button" id="cashier-refresh-btn" class="btn-secondary">我已完成支付，刷新状态</button>
                     @if(!empty($cancelReturnUrl))
@@ -438,6 +452,10 @@
         }
 
         var pollTimer = window.setInterval(checkStatus, 3000);
+        @if(!empty($fromReturn))
+        // 从支付渠道同步回跳时立即主动查单一次，缩短等待延迟
+        checkStatus();
+        @endif
 
         if (refreshBtn) {
             refreshBtn.addEventListener('click', function () {

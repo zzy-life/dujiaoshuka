@@ -9,6 +9,7 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 
@@ -81,6 +82,13 @@ class CashierNotify implements ShouldQueue
             ]);
             return;
         }
+        if ($apiSecret === '') {
+            Log::warning('收银台订单所属应用缺少签名密钥，已终止回调', [
+                'order_sn' => $order->order_sn,
+                'goods_id' => $order->goods_id,
+            ]);
+            return;
+        }
 
         $payload = [
             'event' => 'order.paid',
@@ -113,14 +121,15 @@ class CashierNotify implements ShouldQueue
         $isSuccess = $this->isNotifyAccepted($result['http_code'], $result['body']);
 
         if ($isSuccess) {
-            Order::query()->where('id', $order->id)->update([
+            // 使用查询构造器直写回调状态，避免刷新 orders.updated_at 导致重发回调时 paid_at 漂移
+            DB::table('orders')->where('id', $order->id)->update([
                 'notify_status' => Order::NOTIFY_STATUS_SUCCESS,
                 'notified_at' => Carbon::now(),
             ]);
             return;
         }
 
-        Order::query()->where('id', $order->id)->update([
+        DB::table('orders')->where('id', $order->id)->update([
             'notify_status' => Order::NOTIFY_STATUS_FAIL,
             'notified_at' => Carbon::now(),
         ]);

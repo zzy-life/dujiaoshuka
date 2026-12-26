@@ -136,8 +136,12 @@
                                                             </fieldset>
                                                         </div>
                                                     <div class="col-12 mt-2">
-                                                        <button type="submit" id="submit" class="btn btn-outline-primary"> <i
-                                                                class="ali-icon">&#xe7d8;</i> {{ __('dujiaoka.order_now') }}</button>
+                                                        @if($in_stock > 0)
+                                                            <button type="submit" id="submit" class="btn btn-outline-primary"> <i
+                                                                    class="ali-icon">&#xe7d8;</i> {{ __('dujiaoka.order_now') }}</button>
+                                                        @else
+                                                            <button type="button" class="btn btn-secondary" disabled>暂时缺货</button>
+                                                        @endif
                                                     </div>
                                                 </div>
 

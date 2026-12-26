@@ -240,7 +240,6 @@
             @endif
 
             @if($remainSeconds > 0)
-                <a id="switch-payway-btn" class="btn-secondary" href="{{ $cashierUrl }}">更换支付方式</a>
                 <button type="button" id="cashier-refresh-btn" class="btn-secondary">我已完成支付，刷新状态</button>
             @endif
 
@@ -272,7 +271,6 @@
         var countdownBadge = document.getElementById('countdown-badge');
         var qrSection = document.getElementById('qr-section');
         var openAppBtn = document.getElementById('open-app-btn');
-        var switchPaywayBtn = document.getElementById('switch-payway-btn');
         var refreshBtn = document.getElementById('cashier-refresh-btn');
         var returnBtn = document.getElementById('cashier-return-btn');
 
@@ -292,9 +290,6 @@
             }
             if (openAppBtn) {
                 openAppBtn.style.display = 'none';
-            }
-            if (switchPaywayBtn) {
-                switchPaywayBtn.style.display = 'none';
             }
             if (refreshBtn) {
                 refreshBtn.style.display = 'none';

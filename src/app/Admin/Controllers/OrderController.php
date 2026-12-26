@@ -35,16 +35,10 @@ class OrderController extends AdminController
 
             $grid->model()->orderBy('id', 'DESC');
             $grid->column('id')->sortable();
-            // 订单号保留一键复制并限制最大显示宽度，防止撑宽表格
-            $grid->column('order_sn')->copyable()->display(function ($html) {
-                $raw = (string)$this->order_sn;
-                if ($raw === '') {
-                    return '-';
-                }
-                return '<div style="max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="' . e($raw) . '">' . $html . '</div>';
-            });
+            // 订单号与外部业务单号保留一键复制并限制最大显示宽度，防止撑宽表格
+            $this->applyMaxWidthCopyable($grid->column('order_sn'), 'order_sn');
             if (!$isCardScope) {
-                $grid->column('out_trade_no')->copyable();
+                $this->applyMaxWidthCopyable($grid->column('out_trade_no'), 'out_trade_no');
             }
             $grid->column('type')->using(OrderModel::getTypeMap())
                 ->label([
@@ -76,13 +70,7 @@ class OrderController extends AdminController
             $grid->column('actual_price');
             $grid->column('pay.pay_name', admin_trans('order.fields.pay_id'));
             // 第三方支付订单号保留一键复制并限制最大显示宽度，防止撑宽表格
-            $grid->column('trade_no')->copyable()->display(function ($html) {
-                $raw = (string)$this->trade_no;
-                if ($raw === '') {
-                    return '-';
-                }
-                return '<div style="max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="' . e($raw) . '">' . $html . '</div>';
-            });
+            $this->applyMaxWidthCopyable($grid->column('trade_no'), 'trade_no');
             // 按当前视图分流可选状态：独立收银台视图仅提供 待支付 / 已完成 / 已过期
             if ($isCashierScope) {
                 $statusOptions = OrderModel::getCashierStatusMap();
@@ -245,7 +233,7 @@ JS;
                 $show->field('wholesale_discount_price');
                 $show->field('total_price');
                 $show->field('info')->unescape()->as(function ($info) {
-                    return  "<textarea class=\"form-control field_wholesale_price_cnf _normal_\"  rows=\"10\" cols=\"30\">" . $info . "</textarea>";
+                    return  "<textarea class=\"form-control field_wholesale_price_cnf _normal_\"  rows=\"10\" cols=\"30\">" . e($info) . "</textarea>";
                 });
                 $show->field('search_pwd');
             }
@@ -324,6 +312,24 @@ JS;
                     }
                 }
             });
+        });
+    }
+
+    /**
+     * 为长单号列统一配置一键复制与最大显示宽度（悬停查看完整单号，复制仍为完整原值）
+     *
+     * @param \Dcat\Admin\Grid\Column $column
+     * @param string $field
+     * @return void
+     */
+    private function applyMaxWidthCopyable($column, string $field): void
+    {
+        $column->copyable()->display(function ($html) use ($field) {
+            $raw = (string)$this->{$field};
+            if ($raw === '') {
+                return '-';
+            }
+            return '<div style="max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="' . e($raw) . '">' . $html . '</div>';
         });
     }
 }

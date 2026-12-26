@@ -261,9 +261,15 @@
                             </div>
                         </div>
                         <div class="layui-col-sm12 buy" style="text-align: center">
-                            <button lay-submit lay-filter="postOrder">
-                                <span>{{ __('dujiaoka.order_now') }}</span>
-                            </button>
+                            @if($in_stock > 0)
+                                <button lay-submit lay-filter="postOrder">
+                                    <span>{{ __('dujiaoka.order_now') }}</span>
+                                </button>
+                            @else
+                                <button type="button" disabled style="background:#b5b5b5;cursor:not-allowed;">
+                                    <span>暂时缺货</span>
+                                </button>
+                            @endif
                         </div>
                     </form>
                 </div>

@@ -22,16 +22,20 @@ class DujiaoBoot
         if (!file_exists($installLock)) {
             return redirect(url('install'));
         }
-        // 浏览器检测
-        $userAgent = $request->header('user-agent');
+        // 浏览器防红检测：仅针对发卡普通 GET 页面，放行独立收银台、轮询接口与 POST 提交
+        $userAgent = (string)$request->header('user-agent', '');
         $nowUri = site_url() . $request->path();
         $tplPath = 'common/notencent';
+        $isTencentApp = strpos($userAgent, 'QQ/') !== false || strpos($userAgent, 'MicroMessenger') !== false;
+        $skipAntiRed = !$request->isMethod('GET')
+            || $request->ajax()
+            || $request->expectsJson()
+            || $request->is('cashier/*')
+            || $request->is('check-order-status/*');
         if (
-            (strpos($userAgent, 'QQ/')
-            ||
-            strpos($userAgent, 'MicroMessenger') !== false)
-            &&
-            dujiaoka_config_get('is_open_anti_red', BaseModel::STATUS_OPEN) == BaseModel::STATUS_OPEN
+            !$skipAntiRed
+            && $isTencentApp
+            && dujiaoka_config_get('is_open_anti_red', BaseModel::STATUS_OPEN) == BaseModel::STATUS_OPEN
         ) {
             return response()->view($tplPath, ['nowUri' => $nowUri]);
         }

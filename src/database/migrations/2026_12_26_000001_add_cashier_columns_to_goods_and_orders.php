@@ -2,6 +2,7 @@
 
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 /**
@@ -66,9 +67,12 @@ class AddCashierColumnsToGoodsAndOrders extends Migration
             });
 
             // 同一收银台商品(应用)下外部单号唯一，MySQL 允许多个 NULL 不影响发卡订单
-            Schema::table('orders', function (Blueprint $table) {
-                $table->unique(['goods_id', 'out_trade_no'], 'uniq_goods_out_trade_no');
-            });
+            // 先检测索引是否已存在，避免全新安装导入 install.sql 后再执行 migrate 时报重复索引错
+            if (!$this->hasIndex('orders', 'uniq_goods_out_trade_no')) {
+                Schema::table('orders', function (Blueprint $table) {
+                    $table->unique(['goods_id', 'out_trade_no'], 'uniq_goods_out_trade_no');
+                });
+            }
         }
     }
 
@@ -80,8 +84,12 @@ class AddCashierColumnsToGoodsAndOrders extends Migration
     public function down()
     {
         if (Schema::hasTable('orders')) {
+            if ($this->hasIndex('orders', 'uniq_goods_out_trade_no')) {
+                Schema::table('orders', function (Blueprint $table) {
+                    $table->dropUnique('uniq_goods_out_trade_no');
+                });
+            }
             Schema::table('orders', function (Blueprint $table) {
-                $table->dropUnique('uniq_goods_out_trade_no');
                 $dropCols = [];
                 foreach (['out_trade_no', 'notify_url', 'return_url', 'attach', 'notify_status', 'notified_at'] as $col) {
                     if (Schema::hasColumn('orders', $col)) {
@@ -99,5 +107,19 @@ class AddCashierColumnsToGoodsAndOrders extends Migration
                 $table->dropColumn('api_secret');
             });
         }
+    }
+
+    /**
+     * 检查数据表是否已存在指定索引
+     *
+     * @param string $table
+     * @param string $indexName
+     * @return bool
+     */
+    private function hasIndex(string $table, string $indexName): bool
+    {
+        $fullTable = DB::getTablePrefix() . $table;
+        $rows = DB::select("SHOW INDEX FROM `{$fullTable}` WHERE Key_name = ?", [$indexName]);
+        return !empty($rows);
     }
 }

@@ -7,6 +7,7 @@ use App\Models\Order;
 use App\Models\Pay;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 
 /**
  * 独立收银台前台控制器（与发卡商城页彻底隔离）
@@ -38,7 +39,7 @@ class CashierController extends BaseController
      * @param string $orderSN
      * @return \Illuminate\Contracts\Foundation\Application|\Illuminate\Contracts\View\Factory|\Illuminate\View\View
      */
-    public function show(string $orderSN)
+    public function show(Request $request, string $orderSN)
     {
         $order = $this->orderService->detailOrderSN($orderSN);
         if (!$order || (int)$order->type !== Order::CASHIER_MODE) {
@@ -50,6 +51,8 @@ class CashierController extends BaseController
                 'returnUrl' => null,
                 'cancelReturnUrl' => null,
                 'expiredReturnUrl' => null,
+                'fromReturn' => false,
+                'lockedPayId' => null,
             ]);
         }
 
@@ -64,6 +67,27 @@ class CashierController extends BaseController
         $returnUrl = self::buildSafeReturnUrl($order, 'paid');
         $cancelReturnUrl = self::buildSafeReturnUrl($order, 'cancel');
         $expiredReturnUrl = self::buildSafeReturnUrl($order, 'expired');
+        $fromReturn = $request->query('from') === 'return';
+        $lockedPayId = self::getLockedPayId($order->order_sn);
+
+        // 若该订单已锁定支付通道，仅保留已锁定通道防止浏览器回退改换通道导致旧码付款掉单
+        if ($lockedPayId !== null) {
+            $matchedPayways = [];
+            foreach ($payways as $way) {
+                if ((int)$way['id'] === $lockedPayId) {
+                    $matchedPayways[] = $way;
+                    break;
+                }
+            }
+            if (!empty($matchedPayways)) {
+                $payways = $matchedPayways;
+            } else {
+                $lockedGateway = $this->payService->detail($lockedPayId);
+                if ($lockedGateway) {
+                    $payways = [$lockedGateway->toArray()];
+                }
+            }
+        }
 
         return view('common/cashier', [
             'order' => $order,
@@ -73,6 +97,8 @@ class CashierController extends BaseController
             'returnUrl' => $returnUrl,
             'cancelReturnUrl' => $cancelReturnUrl,
             'expiredReturnUrl' => $expiredReturnUrl,
+            'fromReturn' => $fromReturn,
+            'lockedPayId' => $lockedPayId,
         ]);
     }
 
@@ -104,20 +130,64 @@ class CashierController extends BaseController
             return redirect(url('cashier/' . $orderSN))->with('cashier_error', '请选择支付方式');
         }
 
+        // 已拉起过支付的订单锁定原支付通道，禁止中途切换以免旧通道延迟回调验签失败
+        $lockedPayId = self::getLockedPayId($order->order_sn);
+        if ($lockedPayId !== null && $lockedPayId !== $payId) {
+            return redirect(url('cashier/' . $orderSN))->with('cashier_error', '当前订单已发起支付，暂不支持更换支付方式，请继续使用原支付方式或重新下单');
+        }
+
         $payGateway = $this->payService->detail($payId);
         if (!$payGateway) {
             return redirect(url('cashier/' . $orderSN))->with('cashier_error', '所选支付方式不可用');
         }
 
-        // 更新订单选中的支付通道后，复用现有统一支付网关跳转
+        // 锁定本次支付通道后，复用现有统一支付网关跳转
         $order->pay_id = $payGateway->id;
         $order->save();
+        self::lockOrderPay($order->order_sn, (int)$payGateway->id, self::calculateOrderRemainSeconds($order));
 
         return redirect(url('pay-gateway', [
             'handle' => urlencode($payGateway->pay_handleroute),
             'payway' => $payGateway->pay_check,
             'orderSN' => $order->order_sn,
         ]));
+    }
+
+    /**
+     * 锁定订单已发起支付的通道 ID（缓存时长覆盖剩余有效期）
+     *
+     * @param string $orderSN
+     * @param int $payId
+     * @param int $remainSeconds
+     * @return void
+     */
+    public static function lockOrderPay(string $orderSN, int $payId, int $remainSeconds): void
+    {
+        $ttl = $remainSeconds > 0 ? $remainSeconds + 60 : 360;
+        Cache::put('cashier_pay_locked:' . $orderSN, $payId, $ttl);
+    }
+
+    /**
+     * 获取订单已锁定的支付通道 ID（未锁定返回 null）
+     *
+     * @param string $orderSN
+     * @return int|null
+     */
+    public static function getLockedPayId(string $orderSN): ?int
+    {
+        $locked = Cache::get('cashier_pay_locked:' . $orderSN);
+        return $locked ? (int)$locked : null;
+    }
+
+    /**
+     * 通道拉起失败时解除支付方式锁定，允许用户改选其他可用通道
+     *
+     * @param string $orderSN
+     * @return void
+     */
+    public static function unlockOrderPay(string $orderSN): void
+    {
+        Cache::forget('cashier_pay_locked:' . $orderSN);
     }
 
     /**

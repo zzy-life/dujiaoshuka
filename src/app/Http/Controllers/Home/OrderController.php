@@ -179,15 +179,16 @@ class OrderController extends BaseController
         if (!$order) {
             return $this->err(__('dujiaoka.prompt.order_does_not_exist'));
         }
-        // 独立收银台订单兼容所有支付通道同步回跳：已支付且有 return_url 则直接回跳业务方，否则导向收银台页
+        // 独立收银台订单兼容所有支付通道同步回跳：已支付且有 return_url 则直接回跳业务方，否则导向收银台页并提示确认结果
         if ((int)$order->type === Order::CASHIER_MODE) {
             if ((int)$order->status >= Order::STATUS_COMPLETED) {
                 $returnUrl = CashierController::buildSafeReturnUrl($order);
                 if (!empty($returnUrl)) {
                     return redirect()->away($returnUrl);
                 }
+                return redirect(url('cashier/' . $order->order_sn));
             }
-            return redirect(url('cashier/' . $order->order_sn));
+            return redirect(url('cashier/' . $order->order_sn) . '?from=return');
         }
         return $this->render('static_pages/orderinfo', ['orders' => [$order]], __('dujiaoka.page-title.order-detail'));
     }

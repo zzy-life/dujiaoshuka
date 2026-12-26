@@ -161,7 +161,7 @@ class PayController extends BaseController
     }
 
     /**
-     * 独立收银台拉起支付失败时退回收银台页提示错误，方便用户直接切换其他支付方式
+     * 独立收银台拉起支付失败时退回收银台页提示错误并解锁通道，方便用户改选其他可用支付方式
      *
      * @param string $content
      * @param string $jumpUri
@@ -170,6 +170,7 @@ class PayController extends BaseController
     protected function err(string $content, $jumpUri = '')
     {
         if ($this->order && (int)$this->order->type === Order::CASHIER_MODE) {
+            CashierController::unlockOrderPay($this->order->order_sn);
             return redirect(url('cashier/' . $this->order->order_sn))->with('cashier_error', $content);
         }
 

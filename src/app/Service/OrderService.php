@@ -242,7 +242,11 @@ class OrderService
      */
     public function expiredOrderSN(string $orderSN): bool
     {
-        return Order::query()->where('order_sn', $orderSN)->update(['status' => Order::STATUS_EXPIRED]);
+        // 仅允许将待支付订单原子流转为已过期，防止与支付成功回调并发时覆盖已完成订单
+        return Order::query()
+            ->where('order_sn', $orderSN)
+            ->where('status', Order::STATUS_WAIT_PAY)
+            ->update(['status' => Order::STATUS_EXPIRED]) > 0;
     }
 
     /**

@@ -139,11 +139,17 @@
                     </div>
                 </div>
                 <div class="mt-4 text-center">
-                    {{-- 提交订单 --}}
-                    <button type="submit" class="btn btn-danger" id="submit">
-                        <i class="mdi mdi-truck-fast mr-1"></i>
-                            {{ __('hyper.buy_order_now') }}
-                    </button>
+                    {{-- 提交订单（无库存时直接禁用按钮提示缺货） --}}
+                    @if($in_stock > 0)
+                        <button type="submit" class="btn btn-danger" id="submit">
+                            <i class="mdi mdi-truck-fast mr-1"></i>
+                                {{ __('hyper.buy_order_now') }}
+                        </button>
+                    @else
+                        <button type="button" class="btn btn-secondary" disabled>
+                            暂时缺货
+                        </button>
+                    @endif
                 </div>
             </form>
         </div> <!-- end card-->
